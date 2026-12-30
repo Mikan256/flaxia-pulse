@@ -18,4 +18,24 @@
     <string name="scheduled_error_not_found">予約投稿が見つかりませんでした</string>
     <string name="scheduled_error_conflict">この投稿はすでに公開されています</string>
     <string name="scheduled_error_generic">予約投稿を操作できませんでした</string>
+    <string name="scheduled_edit">編集</string>
+    <string name="scheduled_edit_content_desc">予約投稿を編集</string>
+    <string name="scheduled_edit_title">予約投稿を編集</string>
+    <string name="scheduled_edit_note">保存すると新しい予約投稿を作成し、元の予約投稿を削除します（添付メディアは再アップロードされます）。</string>
+    <string name="scheduled_edit_text_label">本文</string>
+    <string name="scheduled_edit_date_label">予約日時</string>
+    <string name="scheduled_edit_change_datetime">日時を変更</string>
+    <string name="scheduled_edit_date_picker_title">日付を選択</string>
+    <string name="scheduled_edit_time_picker_title">時刻を選択</string>
+    <string name="scheduled_edit_selected_datetime">変更後の日時: %1$s</string>
+    <string name="scheduled_edit_picker_confirm">決定</string>
+    <string name="scheduled_edit_confirm">更新</string>
+    <string name="scheduled_edit_updating">更新中…</string>
+    <string name="scheduled_edit_updated">予約投稿を更新しました</string>
+    <string name="scheduled_edit_cancel">キャンセル</string>
+    <string name="scheduled_edit_text_error">本文は1〜200文字で入力してください</string>
+    <string name="scheduled_edit_need_login">ログインが必要です</string>
+    <string name="scheduled_edit_not_scheduled">この投稿は予約投稿ではないため編集できません</string>
+    <string name="scheduled_edit_error_generic">予約投稿を更新できませんでした</string>
+    <string name="scheduled_edit_error_network">ネットワークエラーが発生しました。接続を確認してください</string>
 </resources>

@@ -4,6 +4,7 @@ import io.github.mikan256.flaxiapulse.BuildConfig
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -16,11 +17,14 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 
 suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
@@ -87,11 +91,15 @@ class FlaxiaApi(
         }
 
     private fun parseApiError(status: Int, body: String): ApiException {
-        val error = runCatching {
+        val parsed = runCatching {
             val obj = json.parseToJsonElement(body) as? JsonObject
-            (obj?.get("error") as? JsonPrimitive)?.contentOrNull
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-        return ApiException(status, error, error ?: "HTTP $status")
+            val error = (obj?.get("error") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val code = (obj?.get("code") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            error to code
+        }.getOrNull()
+        val error = parsed?.first
+        val code = parsed?.second ?: error
+        return ApiException(status, code, error ?: "HTTP $status")
     }
 
     internal suspend fun get(url: HttpUrl): String =
@@ -106,7 +114,60 @@ class FlaxiaApi(
     internal suspend fun postJson(url: HttpUrl, payload: String): String =
         execute(Request.Builder().url(url).defaults().post(payload.toRequestBody(jsonMediaType)).build())
 
+    suspend fun downloadToFile(url: String, destination: File, maxBytes: Long) {
+        val parsed = url.toHttpUrlOrNull()
+            ?: throw ApiException(0, null, "ダウンロードURLが不正です")
+        val request = Request.Builder()
+            .url(parsed)
+            .header("User-Agent", userAgent)
+            .header("Accept", "*/*")
+            .get()
+            .build()
+        withContext(Dispatchers.IO) {
+            val response = client.newCall(request).await()
+            response.use { res ->
+                if (!res.isSuccessful) {
+                    throw parseApiError(res.code, res.body.string())
+                }
+                val declaredLength = res.body.contentLength()
+                if (declaredLength > maxBytes) {
+                    throw downloadTooLarge()
+                }
+                val parent = destination.parentFile
+                if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.exists()) {
+                    throw IOException("Failed to create download directory")
+                }
+                var total = 0L
+                try {
+                    res.body.byteStream().use { input ->
+                        FileOutputStream(destination).use { output ->
+                            val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                            while (true) {
+                                ensureActive()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                if (read == 0) continue
+                                total += read
+                                if (total > maxBytes) {
+                                    throw downloadTooLarge()
+                                }
+                                output.write(buffer, 0, read)
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    runCatching { destination.delete() }
+                    throw e
+                }
+            }
+        }
+    }
+
+    private fun downloadTooLarge(): ApiException =
+        ApiException(413, "too_large", "ダウンロードサイズが上限を超えています")
+
     companion object {
         const val BASE_URL = "https://flaxia.app"
+        private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
     }
 }

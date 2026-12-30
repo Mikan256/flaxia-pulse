@@ -58,3 +58,57 @@ data class VaultItemCiphertext(
     val itemKeyWrapped: String,
     val payload: String,
 )
+
+@Serializable
+data class TheiaSessionKey(
+    val id: String = "",
+    @SerialName("item_key_wrapped") val itemKeyWrapped: String = "",
+    @SerialName("vk_version") val vkVersion: Int = 0,
+)
+
+@Serializable
+data class TheiaSessionsResponse(
+    val sessions: List<TheiaSessionKey> = emptyList(),
+)
+
+@Serializable
+data class VaultEnableRequest(
+    @SerialName("current_srp") val currentSrp: SrpProof,
+    val salt: String,
+    @SerialName("recovery_salt") val recoverySalt: String,
+    @SerialName("kdf_params") val kdfParams: VaultKdfParams,
+    @SerialName("wrapped_vk") val wrappedVk: String,
+    @SerialName("recovery_blob") val recoveryBlob: String,
+)
+
+@Serializable
+data class VaultEnableResponse(
+    val enabled: Boolean = false,
+    @SerialName("vk_version") val vkVersion: Int = 1,
+    @SerialName("device_id") val deviceId: String? = null,
+)
+
+@Serializable
+data class TheiaSessionKeyInventoryEntry(
+    val id: String,
+    @SerialName("item_key_wrapped") val itemKeyWrapped: String,
+    @SerialName("item_key_wrapped_before") val itemKeyWrappedBefore: String,
+)
+
+@Serializable
+data class VaultUpdateKeysRequest(
+    @SerialName("current_srp") val currentSrp: SrpProof,
+    @SerialName("vk_version") val vkVersion: Int,
+    val salt: String,
+    @SerialName("recovery_salt") val recoverySalt: String,
+    @SerialName("kdf_params") val kdfParams: VaultKdfParams,
+    @SerialName("wrapped_vk") val wrappedVk: String,
+    @SerialName("recovery_blob") val recoveryBlob: String,
+    @SerialName("theia_session_keys") val theiaSessionKeys: List<TheiaSessionKeyInventoryEntry>,
+)
+
+@Serializable
+data class VaultKeyUpdateResponse(
+    val enabled: Boolean = false,
+    @SerialName("vk_version") val vkVersion: Int = 0,
+)

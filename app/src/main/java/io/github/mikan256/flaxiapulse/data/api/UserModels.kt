@@ -92,3 +92,26 @@ data class MyTitlesResponse(
 data class EquippedTitleResponse(
     @SerialName("equipped_title_id") val equippedTitleId: String? = null,
 )
+
+@Serializable
+data class GameTitleRequest(
+    @SerialName("postId") val postId: String,
+    @SerialName("titleId") val titleId: String,
+    val name: String,
+    val nameJa: String? = null,
+    val description: String? = null,
+    val descriptionJa: String? = null,
+    val icon: String? = null,
+)
+
+@Serializable
+data class GameTitleCreateResponse(
+    val title: Title? = null,
+    val created: Boolean = false,
+)
+
+@Serializable
+data class GameTitleAwardResponse(
+    @SerialName("title_id") val titleId: String = "",
+    val awarded: Boolean = false,
+)

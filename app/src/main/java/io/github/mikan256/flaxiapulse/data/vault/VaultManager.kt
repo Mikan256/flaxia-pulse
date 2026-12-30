@@ -5,11 +5,21 @@ import io.github.mikan256.flaxiapulse.data.api.FlaxiaJson
 import io.github.mikan256.flaxiapulse.data.api.ProfileSourcesResponse
 import io.github.mikan256.flaxiapulse.data.api.RecommendationProfile
 import io.github.mikan256.flaxiapulse.data.api.SaveVaultItemRequest
+import io.github.mikan256.flaxiapulse.data.api.SrpProof
+import io.github.mikan256.flaxiapulse.data.api.TheiaSessionKey
+import io.github.mikan256.flaxiapulse.data.api.TheiaSessionKeyInventoryEntry
+import io.github.mikan256.flaxiapulse.data.api.VaultEnableRequest
+import io.github.mikan256.flaxiapulse.data.api.VaultEnableResponse
 import io.github.mikan256.flaxiapulse.data.api.VaultItemsResponse
+import io.github.mikan256.flaxiapulse.data.api.VaultKdfParams
+import io.github.mikan256.flaxiapulse.data.api.VaultKeyUpdateResponse
 import io.github.mikan256.flaxiapulse.data.api.VaultKeysResponse
+import io.github.mikan256.flaxiapulse.data.api.VaultUpdateKeysRequest
 import io.github.mikan256.flaxiapulse.data.api.toUserMessage
+import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.RecommendationRepository
 import io.github.mikan256.flaxiapulse.data.repository.VaultRepository
+import io.github.mikan256.flaxiapulse.util.Bip39
 import io.github.mikan256.flaxiapulse.util.RECOMMENDATION_PROFILE_TTL_MS
 import io.github.mikan256.flaxiapulse.util.RECOMMENDATION_VECTOR_DIM
 import io.github.mikan256.flaxiapulse.util.buildRecommendationProfile
@@ -93,6 +103,14 @@ private const val MESSAGE_NETWORK = "ネットワークエラーが発生しま�
 private const val MESSAGE_NOT_FOUND = "Vault のデータが見つかりません"
 private const val MESSAGE_GENERIC = "Vault の処理に失敗しました"
 private const val MESSAGE_UNLOCK_INTERRUPTED = "Vault のロック解除が中断されました"
+private const val MESSAGE_ALREADY_ENABLED = "Vault は既に有効になっています"
+private const val MESSAGE_ENABLE_FAILED = "Vault の作成に失敗しました"
+private const val MESSAGE_UPDATE_KEYS_FAILED = "Vault の鍵更新に失敗しました"
+private const val MESSAGE_REAUTH_FAILED = "再認証に失敗しました"
+private const val MESSAGE_THEIA_FETCH_FAILED = "Theia セッション情報を取得できませんでした"
+private const val MESSAGE_ROTATION_CONFLICT = "Vault の鍵バージョンが競合しました。もう一度ロック解除してください"
+private const val MESSAGE_VAULT_UPDATED =
+    "サーバー側で Vault が更新されました。もう一度ロック解除してください"
 
 /** Validates draft visibility: absent/null restores as `public`, unknown values fail closed to `private`. */
 internal fun normalizeDraftVisibility(value: String?): String = when {
@@ -114,6 +132,10 @@ class VaultManager(
     private val deleteItem: suspend (String, Int) -> Unit,
     private val deleteItemsByKind: suspend (String, Int) -> Unit,
     private val fetchProfileSources: suspend () -> ProfileSourcesResponse? = { null },
+    private val createSrpProof: suspend (String) -> SrpProof? = { null },
+    private val fetchTheiaSessionKeys: suspend () -> List<TheiaSessionKey>? = { null },
+    private val enableVaultRequest: suspend (VaultEnableRequest) -> VaultEnableResponse? = { null },
+    private val updateVaultKeysRequest: suspend (VaultUpdateKeysRequest) -> VaultKeyUpdateResponse? = { null },
 ) {
     constructor(repository: VaultRepository) : this(
         fetchKeys = { repository.getKeys() },
@@ -134,6 +156,23 @@ class VaultManager(
         deleteItem = { itemId, vkVersion -> repository.deleteItem(itemId, vkVersion) },
         deleteItemsByKind = { kind, vkVersion -> repository.deleteItemsByKind(kind, vkVersion) },
         fetchProfileSources = { recommendationRepository.getProfileSources() },
+    )
+
+    constructor(
+        repository: VaultRepository,
+        recommendationRepository: RecommendationRepository,
+        authRepository: AuthRepository,
+    ) : this(
+        fetchKeys = { repository.getKeys() },
+        fetchItems = { kind -> repository.getItems(kind) },
+        putItem = { itemId, request -> repository.putItem(itemId, request) },
+        deleteItem = { itemId, vkVersion -> repository.deleteItem(itemId, vkVersion) },
+        deleteItemsByKind = { kind, vkVersion -> repository.deleteItemsByKind(kind, vkVersion) },
+        fetchProfileSources = { recommendationRepository.getProfileSources() },
+        createSrpProof = { password -> authRepository.createSrpProof(password) },
+        fetchTheiaSessionKeys = { repository.getTheiaSessionKeys().sessions },
+        enableVaultRequest = { request -> repository.enableVault(request) },
+        updateVaultKeysRequest = { request -> repository.updateVaultKeys(request) },
     )
 
     private val _state = MutableStateFlow<VaultState>(VaultState.Unknown)
@@ -373,6 +412,278 @@ class VaultManager(
     }
 
     fun newDraftId(): String = VaultCrypto.newItemId()
+
+    /** Generates a 24-word English BIP-39 recovery phrase for Vault provisioning/rotation. */
+    fun generateRecoveryPhrase(): String = Bip39.generateMnemonic(24)
+
+    /**
+     * Enables the Vault for the current account using a fresh VK wrapped under the account
+     * password and [recoveryPhrase]. The enabling request is authenticated by the session plus a
+     * single-use SRP proof of the current password; a wrong-password 401 never clears the session.
+     */
+    suspend fun enableVault(password: String, recoveryPhrase: String) {
+        if (password.isBlank()) {
+            throw VaultException(VaultErrorKind.WRONG_PASSWORD, MESSAGE_WRONG_PASSWORD)
+        }
+        val normalizedPhrase = VaultCrypto.normalizeRecoveryPhrase(recoveryPhrase)
+        if (!Bip39.isValidMnemonic(normalizedPhrase)) {
+            throw VaultException(VaultErrorKind.INVALID_RECOVERY_PHRASE, MESSAGE_WRONG_RECOVERY_PHRASE)
+        }
+        val startGeneration = keyGeneration.get()
+        val keys = runRemote { fetchKeys() }
+        if (keys.enabled) {
+            throw VaultException(VaultErrorKind.GENERIC, MESSAGE_ALREADY_ENABLED)
+        }
+        val newVk = VaultCrypto.generateVaultKey()
+        var stored = false
+        try {
+            val salt = VaultCrypto.generateVaultSalt()
+            val recoverySalt = VaultCrypto.generateVaultSalt()
+            val iterations = DEFAULT_KDF_ITERATIONS
+            val kdfParams = VaultKdfParams(alg = VAULT_KDF_ALG, iterations = iterations)
+            val (wrappedVk, recoveryBlob) = buildWrappedEnvelope(
+                vk = newVk,
+                password = password,
+                normalizedPhrase = normalizedPhrase,
+                salt = salt,
+                recoverySalt = recoverySalt,
+                iterations = iterations,
+                errorMessage = MESSAGE_ENABLE_FAILED,
+            )
+            val proof = createReauthProofOrThrow(password)
+            val request = VaultEnableRequest(
+                currentSrp = proof,
+                salt = VaultCrypto.encodeB64(salt),
+                recoverySalt = VaultCrypto.encodeB64(recoverySalt),
+                kdfParams = kdfParams,
+                wrappedVk = wrappedVk,
+                recoveryBlob = recoveryBlob,
+            )
+            val response = try {
+                enableVaultRequest(request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                throw when (e.status) {
+                    401 -> VaultException(VaultErrorKind.WRONG_PASSWORD, MESSAGE_WRONG_PASSWORD, e)
+                    409 -> VaultException(VaultErrorKind.GENERIC, MESSAGE_ALREADY_ENABLED, e)
+                    400 -> VaultException(VaultErrorKind.MALFORMED_ENVELOPE, MESSAGE_ENABLE_FAILED, e)
+                    else -> VaultException(VaultErrorKind.GENERIC, e.toUserMessage(), e)
+                }
+            } catch (e: IOException) {
+                throw VaultException(VaultErrorKind.NETWORK, MESSAGE_NETWORK, e)
+            }
+            if (response == null) {
+                throw VaultException(VaultErrorKind.GENERIC, MESSAGE_ENABLE_FAILED)
+            }
+            val version = response.vkVersion
+            val applied = synchronized(keyLock) {
+                if (keyGeneration.get() != startGeneration) {
+                    false
+                } else {
+                    vk?.fill(0)
+                    vk = newVk
+                    vkVersion = version
+                    vaultEnabled = true
+                    cachedProfile = null
+                    cachedProfileAt = 0L
+                    _state.value = VaultState.Unlocked(version)
+                    true
+                }
+            }
+            if (!applied) {
+                throw vaultUpdatedDuringProvisionException()
+            }
+            stored = true
+        } finally {
+            if (!stored) {
+                newVk.fill(0)
+            }
+        }
+    }
+
+    /**
+     * Re-wraps the same VK under the current password (new salt) and [newRecoveryPhrase] (new
+     * recovery salt), advancing `vk_version` atomically on the server. Existing items remain
+     * decryptable with the unchanged VK; Theia session keys are sent as a complete inventory.
+     */
+    suspend fun rotateVaultEnvelope(password: String, newRecoveryPhrase: String) {
+        val snapshot = snapshotUnlocked()
+        val keyCopy = snapshot.keyCopy
+        try {
+            if (password.isBlank()) {
+                throw VaultException(VaultErrorKind.WRONG_PASSWORD, MESSAGE_WRONG_PASSWORD)
+            }
+            val normalizedPhrase = VaultCrypto.normalizeRecoveryPhrase(newRecoveryPhrase)
+            if (!Bip39.isValidMnemonic(normalizedPhrase)) {
+                throw VaultException(VaultErrorKind.INVALID_RECOVERY_PHRASE, MESSAGE_WRONG_RECOVERY_PHRASE)
+            }
+            val keys = runRemote { fetchKeys() }
+            if (!keys.enabled || keys.vkVersion == null || keys.vkVersion != snapshot.version) {
+                lock()
+                throw VaultException(VaultErrorKind.KEY_CHANGED, MESSAGE_KEY_CHANGED)
+            }
+            val kdfParams = keys.kdfParams ?: VaultKdfParams()
+            if (!VaultCrypto.isValidVaultKdfParams(kdfParams.alg, kdfParams.iterations)) {
+                throw VaultException(VaultErrorKind.MALFORMED_ENVELOPE, MESSAGE_MALFORMED_ENVELOPE)
+            }
+            val sessions = fetchTheiaSessionsOrThrow()
+            if (sessions.any { it.vkVersion != snapshot.version }) {
+                lock()
+                throw VaultException(VaultErrorKind.KEY_CHANGED, MESSAGE_KEY_CHANGED)
+            }
+            val inventory = sessions.map { session ->
+                TheiaSessionKeyInventoryEntry(
+                    id = session.id,
+                    itemKeyWrapped = session.itemKeyWrapped,
+                    itemKeyWrappedBefore = session.itemKeyWrapped,
+                )
+            }
+            val salt = VaultCrypto.generateVaultSalt()
+            val recoverySalt = VaultCrypto.generateVaultSalt()
+            val (wrappedVk, recoveryBlob) = buildWrappedEnvelope(
+                vk = keyCopy,
+                password = password,
+                normalizedPhrase = normalizedPhrase,
+                salt = salt,
+                recoverySalt = recoverySalt,
+                iterations = kdfParams.iterations,
+                errorMessage = MESSAGE_UPDATE_KEYS_FAILED,
+            )
+            val proof = createReauthProofOrThrow(password)
+            val request = VaultUpdateKeysRequest(
+                currentSrp = proof,
+                vkVersion = snapshot.version,
+                salt = VaultCrypto.encodeB64(salt),
+                recoverySalt = VaultCrypto.encodeB64(recoverySalt),
+                kdfParams = kdfParams,
+                wrappedVk = wrappedVk,
+                recoveryBlob = recoveryBlob,
+                theiaSessionKeys = inventory,
+            )
+            val response = try {
+                updateVaultKeysRequest(request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                when (e.status) {
+                    401 -> throw VaultException(VaultErrorKind.WRONG_PASSWORD, MESSAGE_WRONG_PASSWORD, e)
+                    409 -> {
+                        lock()
+                        throw VaultException(VaultErrorKind.KEY_CHANGED, MESSAGE_ROTATION_CONFLICT, e)
+                    }
+                    404 -> {
+                        lock()
+                        throw VaultException(VaultErrorKind.VAULT_DISABLED, MESSAGE_VAULT_DISABLED, e)
+                    }
+                    400 -> throw VaultException(VaultErrorKind.MALFORMED_ENVELOPE, MESSAGE_UPDATE_KEYS_FAILED, e)
+                    else -> throw VaultException(VaultErrorKind.GENERIC, e.toUserMessage(), e)
+                }
+            } catch (e: IOException) {
+                throw VaultException(VaultErrorKind.NETWORK, MESSAGE_NETWORK, e)
+            }
+            if (response == null) {
+                throw VaultException(VaultErrorKind.GENERIC, MESSAGE_UPDATE_KEYS_FAILED)
+            }
+            val applied = synchronized(keyLock) {
+                if (keyGeneration.get() != snapshot.generation || vk == null || vkVersion != snapshot.version) {
+                    false
+                } else {
+                    vkVersion = response.vkVersion
+                    cachedProfile = null
+                    cachedProfileAt = 0L
+                    _state.value = VaultState.Unlocked(response.vkVersion)
+                    true
+                }
+            }
+            if (!applied) {
+                throw vaultUpdatedDuringProvisionException()
+            }
+        } finally {
+            keyCopy.fill(0)
+        }
+    }
+
+    private suspend fun vaultUpdatedDuringProvisionException(): VaultException {
+        try {
+            refreshStatus()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            synchronized(keyLock) {
+                vaultEnabled = true
+                clearKeyLocked()
+                _state.value = VaultState.Locked
+            }
+        }
+        return VaultException(VaultErrorKind.LOCKED, MESSAGE_VAULT_UPDATED)
+    }
+
+    private suspend fun createReauthProofOrThrow(password: String): SrpProof {
+        val proof = try {
+            createSrpProof(password)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            throw VaultException(VaultErrorKind.GENERIC, e.toUserMessage(), e)
+        } catch (e: IOException) {
+            throw VaultException(VaultErrorKind.NETWORK, MESSAGE_NETWORK, e)
+        } catch (e: IllegalArgumentException) {
+            throw VaultException(VaultErrorKind.GENERIC, MESSAGE_REAUTH_FAILED, e)
+        } catch (e: IllegalStateException) {
+            throw VaultException(VaultErrorKind.GENERIC, MESSAGE_REAUTH_FAILED, e)
+        }
+        return proof ?: throw VaultException(VaultErrorKind.GENERIC, MESSAGE_REAUTH_FAILED)
+    }
+
+    private suspend fun fetchTheiaSessionsOrThrow(): List<TheiaSessionKey> {
+        val fetched = try {
+            fetchTheiaSessionKeys()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            throw VaultException(VaultErrorKind.GENERIC, e.toUserMessage(), e)
+        } catch (e: IOException) {
+            throw VaultException(VaultErrorKind.NETWORK, MESSAGE_NETWORK, e)
+        }
+        return fetched ?: throw VaultException(VaultErrorKind.GENERIC, MESSAGE_THEIA_FETCH_FAILED)
+    }
+
+    private suspend fun buildWrappedEnvelope(
+        vk: ByteArray,
+        password: String,
+        normalizedPhrase: String,
+        salt: ByteArray,
+        recoverySalt: ByteArray,
+        iterations: Int,
+        errorMessage: String,
+    ): Pair<String, String> {
+        return try {
+            withContext(Dispatchers.Default) {
+                val kek = VaultCrypto.deriveKek(password, salt, iterations)
+                val rek = try {
+                    VaultCrypto.deriveKek(normalizedPhrase, recoverySalt, iterations)
+                } catch (t: Throwable) {
+                    kek.fill(0)
+                    throw t
+                }
+                try {
+                    val wrappedVk = VaultCrypto.wrapWithKey(kek, vk, CONTEXT_VK_PASSWORD)
+                    val recoveryBlob = VaultCrypto.wrapWithKey(rek, vk, CONTEXT_VK_RECOVERY)
+                    wrappedVk to recoveryBlob
+                } finally {
+                    kek.fill(0)
+                    rek.fill(0)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: VaultCryptoException) {
+            throw VaultException(VaultErrorKind.GENERIC, errorMessage, e)
+        } catch (e: IllegalArgumentException) {
+            throw VaultException(VaultErrorKind.GENERIC, errorMessage, e)
+        }
+    }
 
     /**
      * Returns the decrypted personal recommendation profile, rebuilding it from interaction

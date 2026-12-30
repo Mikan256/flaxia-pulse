@@ -4,10 +4,15 @@ import io.github.mikan256.flaxiapulse.data.api.AvatarUploadResponse
 import io.github.mikan256.flaxiapulse.data.api.EquippedTitleResponse
 import io.github.mikan256.flaxiapulse.data.api.FlaxiaApi
 import io.github.mikan256.flaxiapulse.data.api.FollowResponse
+import io.github.mikan256.flaxiapulse.data.api.GameTitleAwardResponse
+import io.github.mikan256.flaxiapulse.data.api.GameTitleCreateResponse
+import io.github.mikan256.flaxiapulse.data.api.GameTitleRequest
 import io.github.mikan256.flaxiapulse.data.api.MyTitlesResponse
 import io.github.mikan256.flaxiapulse.data.api.ProfileUpdateRequest
 import io.github.mikan256.flaxiapulse.data.api.UploadableFile
 import io.github.mikan256.flaxiapulse.data.api.UserResponse
+import io.github.mikan256.flaxiapulse.data.api.awardGameTitle
+import io.github.mikan256.flaxiapulse.data.api.createGameTitle
 import io.github.mikan256.flaxiapulse.data.api.equipTitle
 import io.github.mikan256.flaxiapulse.data.api.follow
 import io.github.mikan256.flaxiapulse.data.api.getMyTitles
@@ -38,6 +43,12 @@ class UserRepository(
 
     suspend fun getMyTitles(): MyTitlesResponse =
         authedCall(authManager) { api.getMyTitles() }
+
+    suspend fun createGameTitle(request: GameTitleRequest): GameTitleCreateResponse =
+        authedCall(authManager) { api.createGameTitle(request) }
+
+    suspend fun awardGameTitle(request: GameTitleRequest): GameTitleAwardResponse =
+        authedCall(authManager) { api.awardGameTitle(request) }
 
     suspend fun equipTitle(titleId: String?): EquippedTitleResponse =
         authedCall(authManager) { api.equipTitle(titleId) }

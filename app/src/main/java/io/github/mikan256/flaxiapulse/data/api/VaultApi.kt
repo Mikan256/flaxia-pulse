@@ -41,3 +41,29 @@ suspend fun FlaxiaApi.deleteVaultItemsByKind(kind: String, vkVersion: Int) {
         .build()
     delete(url)
 }
+
+suspend fun FlaxiaApi.getTheiaSessionKeys(): TheiaSessionsResponse {
+    val url = urlBuilder("api", "theia", "sessions")
+        .addQueryParameter("keys", "1")
+        .build()
+    return decode(TheiaSessionsResponse.serializer(), get(url))
+}
+
+suspend fun FlaxiaApi.enableVault(request: VaultEnableRequest): VaultEnableResponse {
+    val payload = json.encodeToString(request)
+    return decode(
+        VaultEnableResponse.serializer(),
+        postJson(urlBuilder("api", "vault", "keys").build(), payload),
+    )
+}
+
+suspend fun FlaxiaApi.updateVaultKeys(request: VaultUpdateKeysRequest): VaultKeyUpdateResponse {
+    val payload = json.encodeToString(request)
+    val httpRequest = Request.Builder()
+        .url(urlBuilder("api", "vault", "keys").build())
+        .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+        .header("Accept", "application/json")
+        .put(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+        .build()
+    return decode(VaultKeyUpdateResponse.serializer(), execute(httpRequest))
+}

@@ -11,6 +11,16 @@ import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
+import io.github.mikan256.flaxiapulse.data.repository.UploadReadException
+import io.github.mikan256.flaxiapulse.data.repository.UploadTooLargeException
+import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.ScheduledTimeResult
+import io.github.mikan256.flaxiapulse.util.UploadLimits
+import io.github.mikan256.flaxiapulse.util.formatLocalDateTimeForSchedule
+import io.github.mikan256.flaxiapulse.util.validateScheduledAt
+import java.io.File
+import java.io.IOException
+import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,14 +38,18 @@ data class ScheduledUiState(
     val loaded: Boolean = false,
     val pendingPublishIds: Set<String> = emptySet(),
     val pendingDeleteIds: Set<String> = emptySet(),
+    val pendingEditIds: Set<String> = emptySet(),
+    val rescheduleError: String? = null,
+    val rescheduledPostId: String? = null,
 ) {
     val pendingIds: Set<String>
-        get() = pendingPublishIds + pendingDeleteIds
+        get() = pendingPublishIds + pendingDeleteIds + pendingEditIds
 }
 
 class ScheduledViewModel(
     private val postRepository: PostRepository,
     private val authRepository: AuthRepository,
+    private val cacheDir: File? = null,
 ) : ViewModel() {
     val authState: StateFlow<AuthState> = authRepository.authState
 
@@ -70,6 +84,9 @@ class ScheduledViewModel(
                                     loaded = false,
                                     pendingPublishIds = emptySet(),
                                     pendingDeleteIds = emptySet(),
+                                    pendingEditIds = emptySet(),
+                                    rescheduleError = null,
+                                    rescheduledPostId = null,
                                 )
                             }
                         }
@@ -87,6 +104,9 @@ class ScheduledViewModel(
                                 loaded = false,
                                 pendingPublishIds = emptySet(),
                                 pendingDeleteIds = emptySet(),
+                                pendingEditIds = emptySet(),
+                                rescheduleError = null,
+                                rescheduledPostId = null,
                             )
                         }
                     }
@@ -222,6 +242,143 @@ class ScheduledViewModel(
         }
     }
 
+    /**
+     * Edits a scheduled post by creating a new scheduled post with the updated text/datetime
+     * (re-uploading any attachments) and deleting the old one, since the server has no
+     * edit/reschedule endpoint for scheduled posts.
+     */
+    fun reschedulePost(post: Post, newText: String, newLocalDateTime: LocalDateTime) {
+        if (post.id in _ui.value.pendingIds) return
+        val user = (authRepository.authState.value as? AuthState.LoggedIn)?.user
+        if (user == null || !_ui.value.isLoggedIn) {
+            _ui.update { it.copy(rescheduleError = RESCHEDULE_LOGIN_REQUIRED) }
+            return
+        }
+        if (post.status != null && !post.status.equals("scheduled", ignoreCase = true)) {
+            _ui.update { it.copy(rescheduleError = RESCHEDULE_NOT_SCHEDULED) }
+            return
+        }
+        val textError = PostText.validationError(newText)
+        if (textError != null) {
+            _ui.update { it.copy(rescheduleError = textError) }
+            return
+        }
+        val formatted = formatLocalDateTimeForSchedule(newLocalDateTime)
+        val normalizedScheduledAt = when (val result = validateScheduledAt(formatted)) {
+            is ScheduledTimeResult.Valid -> result.isoUtc
+            is ScheduledTimeResult.Invalid -> {
+                _ui.update { it.copy(rescheduleError = result.message) }
+                return
+            }
+        }
+        val username = user.username
+        val limits = UploadLimits.forUser(user)
+        val rootDir = cacheDir
+        if (rootDir == null) {
+            _ui.update { it.copy(rescheduleError = RESCHEDULE_GENERIC_ERROR) }
+            return
+        }
+        val safeId = post.id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64)
+        val tempDir = File(rootDir, "reschedule_${safeId}_${System.currentTimeMillis()}")
+        if (post.attachments.isNotEmpty() && !tempDir.exists() && !tempDir.mkdirs() && !tempDir.exists()) {
+            _ui.update { it.copy(rescheduleError = RESCHEDULE_GENERIC_ERROR) }
+            return
+        }
+        _ui.update {
+            it.copy(
+                pendingEditIds = it.pendingEditIds + post.id,
+                rescheduleError = null,
+                rescheduledPostId = null,
+            )
+        }
+        val generation = fetchGeneration
+        val maxFileMb = limits.maxFileBytes / MB
+        viewModelScope.launch {
+            var resyncNeeded = false
+            var resyncAfterSuccess = false
+            try {
+                val response = postRepository.rescheduleScheduledPost(
+                    oldPost = post,
+                    newText = newText,
+                    newScheduledAt = normalizedScheduledAt,
+                    workDir = tempDir,
+                    maxFileBytes = limits.maxFileBytes,
+                )
+                if (isCurrentAccount(username)) {
+                    val sameGeneration = generation == fetchGeneration
+                    fetchGeneration++
+                    val newPost = response.post
+                    _ui.update { current ->
+                        if (!isCurrentAccount(username)) return@update current
+                        val updatedPosts = if (sameGeneration) {
+                            val hasOld = current.posts.any { it.id == post.id }
+                            if (hasOld) {
+                                current.posts.map { existing ->
+                                    if (existing.id == post.id) newPost else existing
+                                }
+                            } else {
+                                current.posts + newPost
+                            }
+                        } else {
+                            current.posts
+                        }
+                        current.copy(
+                            posts = updatedPosts,
+                            isLoading = false,
+                            isRefreshing = false,
+                            rescheduleError = null,
+                            rescheduledPostId = post.id,
+                            message = "予約投稿を更新しました",
+                        )
+                    }
+                    resyncAfterSuccess = !sameGeneration
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UploadTooLargeException) {
+                resyncNeeded = true
+                if (isCurrentAccount(username)) {
+                    _ui.update {
+                        it.copy(rescheduleError = "ファイルサイズが大きすぎます（最大${maxFileMb}MB）")
+                    }
+                }
+            } catch (e: UploadReadException) {
+                resyncNeeded = true
+                if (isCurrentAccount(username)) {
+                    _ui.update { it.copy(rescheduleError = RESCHEDULE_READ_ERROR) }
+                }
+            } catch (e: ApiException) {
+                resyncNeeded = true
+                if (isCurrentAccount(username)) {
+                    _ui.update { it.copy(rescheduleError = rescheduleErrorMessage(e)) }
+                }
+            } catch (e: IOException) {
+                resyncNeeded = true
+                if (isCurrentAccount(username)) {
+                    _ui.update { it.copy(rescheduleError = RESCHEDULE_NETWORK_ERROR) }
+                }
+            } catch (e: Exception) {
+                resyncNeeded = true
+                if (isCurrentAccount(username)) {
+                    _ui.update { it.copy(rescheduleError = RESCHEDULE_GENERIC_ERROR) }
+                }
+            } finally {
+                _ui.update { it.copy(pendingEditIds = it.pendingEditIds - post.id) }
+            }
+            if ((resyncAfterSuccess || resyncNeeded) && isCurrentAccount(username)) {
+                fetchScheduled()
+            }
+        }
+    }
+
+    fun clearRescheduleError() {
+        _ui.update { it.copy(rescheduleError = null) }
+    }
+
+    fun consumeRescheduledPostId() {
+        _ui.update { it.copy(rescheduledPostId = null) }
+    }
+
     fun consumeMessage() {
         _ui.update { it.copy(message = null) }
     }
@@ -244,12 +401,39 @@ class ScheduledViewModel(
         else -> e.toUserMessage()
     }
 
+    private fun rescheduleErrorMessage(e: ApiException): String {
+        if (e.errorCode == "old_not_scheduled") return RESCHEDULE_OLD_NOT_SCHEDULED
+        return when (e.status) {
+            400 -> e.message
+                ?.takeIf { it.isNotBlank() && !it.startsWith("エラーが発生しました") }
+                ?: RESCHEDULE_GENERIC_ERROR
+            401 -> RESCHEDULE_LOGIN_REQUIRED
+            403 -> "この操作を行う権限がありません"
+            404 -> "予約投稿が見つかりませんでした"
+            409 -> "この投稿はすでに公開されています"
+            429 -> "リクエストが多すぎます。しばらく待ってからお試しください"
+            else -> e.toUserMessage()
+        }
+    }
+
     companion object {
+        private const val MB = 1024L * 1024L
+        private const val RESCHEDULE_LOGIN_REQUIRED = "ログインが必要です"
+        private const val RESCHEDULE_NOT_SCHEDULED = "この投稿は予約投稿ではないため編集できません"
+        private const val RESCHEDULE_OLD_NOT_SCHEDULED = "予約投稿は既に公開または削除されています"
+        private const val RESCHEDULE_GENERIC_ERROR = "予約投稿を更新できませんでした"
+        private const val RESCHEDULE_NETWORK_ERROR =
+            "ネットワークエラーが発生しました。接続を確認してください"
+        private const val RESCHEDULE_READ_ERROR = "添付ファイルを読み込めませんでした"
+
         fun factory(
             postRepository: PostRepository,
             authRepository: AuthRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ScheduledViewModel(postRepository, authRepository) }
+            initializer {
+                val application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                ScheduledViewModel(postRepository, authRepository, application?.cacheDir)
+            }
         }
     }
 }

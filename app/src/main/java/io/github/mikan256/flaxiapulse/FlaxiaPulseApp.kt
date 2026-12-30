@@ -10,6 +10,7 @@ import io.github.mikan256.flaxiapulse.data.preferences.AppPreferences
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.ExtrasRepository
 import io.github.mikan256.flaxiapulse.data.repository.GameRepository
+import io.github.mikan256.flaxiapulse.data.repository.MultiplayerRepository
 import io.github.mikan256.flaxiapulse.data.repository.NotificationRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.data.repository.RecommendationRepository
@@ -40,7 +41,7 @@ class AppContainer(context: Application) {
 
     val api: FlaxiaApi = FlaxiaApi(okHttpClient, json)
     private val authManager: AuthManager = AuthManager(api, cookieStore, context)
-    val authRepository: AuthRepository = AuthRepository(authManager)
+    val authRepository: AuthRepository = AuthRepository(authManager, api)
     val postRepository: PostRepository = PostRepository(api, authManager)
     val userRepository: UserRepository = UserRepository(api, authManager)
     val notificationRepository: NotificationRepository = NotificationRepository(api, authManager)
@@ -49,7 +50,8 @@ class AppContainer(context: Application) {
     val extrasRepository: ExtrasRepository = ExtrasRepository(api, authManager)
     val vaultRepository: VaultRepository = VaultRepository(api, authManager)
     val recommendationRepository: RecommendationRepository = RecommendationRepository(api, authManager)
-    val vaultManager: VaultManager = VaultManager(vaultRepository, recommendationRepository)
+    val multiplayerRepository: MultiplayerRepository = MultiplayerRepository(api, authManager)
+    val vaultManager: VaultManager = VaultManager(vaultRepository, recommendationRepository, authRepository)
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

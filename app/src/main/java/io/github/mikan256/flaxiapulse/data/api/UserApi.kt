@@ -64,6 +64,24 @@ suspend fun FlaxiaApi.equipTitle(titleId: String?): EquippedTitleResponse {
     return decode(EquippedTitleResponse.serializer(), execute(request))
 }
 
+suspend fun FlaxiaApi.createGameTitle(request: GameTitleRequest): GameTitleCreateResponse =
+    decode(
+        GameTitleCreateResponse.serializer(),
+        postJson(
+            urlBuilder("api", "titles", "game").build(),
+            json.encodeToString(request),
+        ),
+    )
+
+suspend fun FlaxiaApi.awardGameTitle(request: GameTitleRequest): GameTitleAwardResponse =
+    decode(
+        GameTitleAwardResponse.serializer(),
+        postJson(
+            urlBuilder("api", "titles", "game", "award").build(),
+            json.encodeToString(request),
+        ),
+    )
+
 suspend fun FlaxiaApi.updateProfileMultipart(
     request: ProfileUpdateRequest,
     header: UploadableFile? = null,

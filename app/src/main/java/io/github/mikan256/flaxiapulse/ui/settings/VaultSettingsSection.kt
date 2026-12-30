@@ -1,6 +1,13 @@
 package io.github.mikan256.flaxiapulse.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,12 +16,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,8 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -54,6 +69,8 @@ import kotlinx.coroutines.launch
 
 private enum class VaultUnlockMode { PASSWORD, RECOVERY }
 
+private enum class VaultProvisionAction { ENABLE, ROTATE }
+
 @Composable
 fun VaultSettingsSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -71,6 +88,8 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
     val genericError = stringResource(R.string.vault_error_generic)
     val unlockedMessage = stringResource(R.string.vault_unlocked_message)
     val lockedMessage = stringResource(R.string.vault_locked_message)
+    val enableSuccessMessage = stringResource(R.string.vault_enable_success_message)
+    val rotateSuccessMessage = stringResource(R.string.vault_rotate_success_message)
 
     var refreshKey by remember { mutableIntStateOf(0) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -79,6 +98,9 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
     var unlockMode by remember { mutableStateOf<VaultUnlockMode?>(null) }
     var isUnlocking by remember { mutableStateOf(false) }
     var dialogError by remember { mutableStateOf<String?>(null) }
+    var provisioningAction by remember { mutableStateOf<VaultProvisionAction?>(null) }
+    var isProvisioning by remember { mutableStateOf(false) }
+    var provisioningError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -97,6 +119,8 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
             message = null
             unlockMode = null
             dialogError = null
+            provisioningAction = null
+            provisioningError = null
             return@LaunchedEffect
         }
         isRefreshing = true
@@ -121,6 +145,8 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
     val startUnlock: (VaultUnlockMode) -> Unit = { mode ->
         dialogError = null
         message = null
+        provisioningAction = null
+        provisioningError = null
         unlockMode = mode
     }
     val dismissUnlock: () -> Unit = {
@@ -156,6 +182,54 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
                     dialogError = genericError
                 } finally {
                     isUnlocking = false
+                }
+            }
+        }
+    }
+
+    val startProvision: (VaultProvisionAction) -> Unit = { action ->
+        provisioningError = null
+        message = null
+        unlockMode = null
+        dialogError = null
+        provisioningAction = action
+    }
+    val dismissProvision: () -> Unit = {
+        if (!isProvisioning) {
+            provisioningAction = null
+            provisioningError = null
+        }
+    }
+    val submitProvision: (VaultProvisionAction, String, String) -> Unit = { action, password, phrase ->
+        if (provisioningAction == action && !isProvisioning) {
+            isProvisioning = true
+            provisioningError = null
+            message = null
+            scope.launch {
+                try {
+                    when (action) {
+                        VaultProvisionAction.ENABLE -> vaultManager.enableVault(password, phrase)
+                        VaultProvisionAction.ROTATE -> vaultManager.rotateVaultEnvelope(password, phrase)
+                    }
+                    provisioningAction = null
+                    provisioningError = null
+                    message = if (action == VaultProvisionAction.ENABLE) {
+                        enableSuccessMessage
+                    } else {
+                        rotateSuccessMessage
+                    }
+                } catch (e: VaultException) {
+                    provisioningError = e.message
+                } catch (e: ApiException) {
+                    provisioningError = e.toUserMessage()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    provisioningError = networkError
+                } catch (e: Exception) {
+                    provisioningError = genericError
+                } finally {
+                    isProvisioning = false
                 }
             }
         }
@@ -216,6 +290,16 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
                             title = stringResource(R.string.vault_disabled_title),
                             description = stringResource(R.string.vault_disabled_desc),
                         )
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = { startProvision(VaultProvisionAction.ENABLE) },
+                            shape = FlaxiaPillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.vault_enable_button))
+                        }
                     }
 
                     VaultState.Locked -> {
@@ -265,6 +349,19 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
                         ) {
                             Text(stringResource(R.string.vault_lock))
                         }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { startProvision(VaultProvisionAction.ROTATE) },
+                            shape = FlaxiaPillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.vault_rotate_button),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
 
@@ -304,6 +401,20 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
             error = dialogError,
             onDismiss = dismissUnlock,
             onSubmit = submitUnlock,
+        )
+    }
+
+    val currentProvisionAction = provisioningAction
+    if (currentProvisionAction != null && loggedIn) {
+        VaultProvisionDialog(
+            action = currentProvisionAction,
+            isBusy = isProvisioning,
+            error = provisioningError,
+            generatePhrase = { vaultManager.generateRecoveryPhrase() },
+            onDismiss = dismissProvision,
+            onSubmit = { password, phrase ->
+                submitProvision(currentProvisionAction, password, phrase)
+            },
         )
     }
 }
@@ -440,6 +551,329 @@ private fun VaultUnlockDialog(
             TextButton(
                 onClick = clearAndDismiss,
                 enabled = !isUnlocking,
+            ) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    )
+}
+
+@Composable
+private fun VaultProvisionDialog(
+    action: VaultProvisionAction,
+    isBusy: Boolean,
+    error: String?,
+    generatePhrase: () -> String,
+    onDismiss: () -> Unit,
+    onSubmit: (password: String, phrase: String) -> Unit,
+) {
+    val context = LocalContext.current
+    val isEnable = action == VaultProvisionAction.ENABLE
+    val clipboardLabel = stringResource(R.string.vault_recovery_phrase_clip_label)
+    var phrase by remember(action) { mutableStateOf(generatePhrase()) }
+    var password by remember(action) { mutableStateOf("") }
+    var savedPhrase by remember(action) { mutableStateOf(false) }
+    var copied by remember(action) { mutableStateOf(false) }
+    var showPassword by remember(action) { mutableStateOf(false) }
+
+    val clearCopiedClipboard: () -> Unit = {
+        if (copied) {
+            try {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                if (clipboard != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        clipboard.clearPrimaryClip()
+                    } else {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                    }
+                }
+            } catch (_: Exception) {
+                // Best effort clipboard scrub; never log the secret.
+            }
+            copied = false
+        }
+    }
+
+    DisposableEffect(action) {
+        onDispose {
+            if (copied) {
+                try {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    if (clipboard != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            clipboard.clearPrimaryClip()
+                        } else {
+                            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Best effort clipboard scrub; never log the secret.
+                }
+            }
+        }
+    }
+
+    val title = stringResource(
+        if (isEnable) R.string.vault_enable_dialog_title else R.string.vault_rotate_dialog_title,
+    )
+    val explanation = stringResource(
+        if (isEnable) R.string.vault_enable_explanation else R.string.vault_rotate_explanation,
+    )
+    val actionLabel = stringResource(
+        if (isEnable) R.string.vault_enable_action else R.string.vault_rotate_action,
+    )
+    val busyLabel = stringResource(
+        if (isEnable) R.string.vault_enable_busy else R.string.vault_rotate_busy,
+    )
+    val words = remember(phrase) {
+        phrase.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    }
+
+    val clearAndDismiss: () -> Unit = {
+        if (!isBusy) {
+            clearCopiedClipboard()
+            password = ""
+            phrase = ""
+            savedPhrase = false
+            copied = false
+            showPassword = false
+            onDismiss()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = clearAndDismiss,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = explanation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.vault_recovery_phrase_section_label),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = FlaxiaInputShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        words.chunked(2).forEachIndexed { rowIndex, rowWords ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowWords.forEachIndexed { columnIndex, word ->
+                                    val number = rowIndex * 2 + columnIndex + 1
+                                    Text(
+                                        text = stringResource(
+                                            R.string.vault_recovery_phrase_word_format,
+                                            number,
+                                            word,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (rowWords.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        clearCopiedClipboard()
+                        phrase = generatePhrase()
+                        savedPhrase = false
+                        copied = false
+                    },
+                    enabled = !isBusy,
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.vault_recovery_phrase_regenerate))
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        val copiedOk = try {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            if (clipboard == null) {
+                                false
+                            } else {
+                                clipboard.setPrimaryClip(ClipData.newPlainText(clipboardLabel, phrase))
+                                true
+                            }
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (copiedOk) {
+                            copied = true
+                        }
+                    },
+                    enabled = !isBusy,
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.vault_recovery_phrase_copy))
+                }
+                if (copied) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.vault_recovery_phrase_copied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.vault_recovery_phrase_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isBusy) { savedPhrase = !savedPhrase }
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = savedPhrase,
+                        onCheckedChange = { savedPhrase = it },
+                        enabled = !isBusy,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.vault_recovery_phrase_saved_checkbox),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaInputShape,
+                    label = { Text(stringResource(R.string.vault_password_label)) },
+                    placeholder = { Text(stringResource(R.string.vault_password_hint)) },
+                    singleLine = true,
+                    enabled = !isBusy,
+                    visualTransformation = if (showPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        TextButton(
+                            onClick = { showPassword = !showPassword },
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (showPassword) {
+                                        R.string.vault_password_hide
+                                    } else {
+                                        R.string.vault_password_show
+                                    },
+                                ),
+                            )
+                        }
+                    },
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.vault_provision_password_explanation),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val currentError = error
+                if (currentError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    InlineError(currentError)
+                }
+                if (isBusy) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = busyLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    clearCopiedClipboard()
+                    val submitted = password
+                    password = ""
+                    onSubmit(submitted, phrase)
+                },
+                enabled = password.isNotBlank() && savedPhrase && !isBusy,
+                shape = FlaxiaPillShape,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
+                    Text(actionLabel)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = clearAndDismiss,
+                enabled = !isBusy,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.action_cancel))
             }

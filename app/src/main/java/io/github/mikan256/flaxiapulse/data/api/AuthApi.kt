@@ -17,3 +17,9 @@ suspend fun FlaxiaApi.me(): UserResponse =
 suspend fun FlaxiaApi.logout() {
     postEmpty(urlBuilder("api", "auth", "logout").build())
 }
+
+suspend fun FlaxiaApi.startReauth(): ReauthStartResponse =
+    decode(
+        ReauthStartResponse.serializer(),
+        postEmpty(urlBuilder("api", "auth", "reauth", "start").build()),
+    )

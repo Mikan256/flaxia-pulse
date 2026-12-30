@@ -1,5 +1,7 @@
 package io.github.mikan256.flaxiapulse.data.repository
 
+import io.github.mikan256.flaxiapulse.data.api.ApiException
+import io.github.mikan256.flaxiapulse.data.api.Attachment
 import io.github.mikan256.flaxiapulse.data.api.AttachmentInput
 import io.github.mikan256.flaxiapulse.data.api.BookmarkResponse
 import io.github.mikan256.flaxiapulse.data.api.CommitPostRequest
@@ -43,6 +45,13 @@ import io.github.mikan256.flaxiapulse.data.api.uploadBinary
 import io.github.mikan256.flaxiapulse.data.api.uploadPart
 import io.github.mikan256.flaxiapulse.data.api.votePoll
 import io.github.mikan256.flaxiapulse.data.auth.AuthManager
+import io.github.mikan256.flaxiapulse.util.MediaUrls
+import io.github.mikan256.flaxiapulse.util.contentTypeForKey
+import io.github.mikan256.flaxiapulse.util.filenameForKey
+import io.github.mikan256.flaxiapulse.util.sniffContentType
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 
 class PostRepository(
     private val api: FlaxiaApi,
@@ -143,6 +152,138 @@ class PostRepository(
 
     suspend fun publishScheduledNow(postId: String): PostResponse =
         authedCall(authManager) { api.publishPostNow(postId) }
+
+    suspend fun downloadAttachment(attachment: Attachment, destination: File, maxBytes: Long) {
+        val url = MediaUrls.attachmentUrl(attachment)
+            ?: throw ApiException(404, "attachment_not_found", "添付ファイルを取得できませんでした")
+        authedCall(authManager) { api.downloadToFile(url, destination, maxBytes) }
+    }
+
+    private suspend fun isStillScheduled(oldId: String): Boolean =
+        getScheduledPosts().posts.any { post ->
+            post.id == oldId && post.status.equals("scheduled", ignoreCase = true)
+        }
+
+    private fun oldNotScheduledException(): ApiException =
+        ApiException(409, "old_not_scheduled", "予約投稿は既に公開または削除されています")
+
+    private suspend fun rollbackCreatedPost(postId: String) {
+        try {
+            deletePost(postId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.status != 404) {
+                // Best-effort rollback; the original race error must win.
+            }
+        } catch (_: Exception) {
+            // Best-effort rollback; the original race error must win.
+        }
+    }
+
+    private suspend fun deleteOldScheduledPost(oldId: String) {
+        try {
+            deletePost(oldId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.status != 404) throw e
+        }
+    }
+
+    suspend fun rescheduleScheduledPost(
+        oldPost: Post,
+        newText: String,
+        newScheduledAt: String,
+        workDir: File,
+        maxFileBytes: Long,
+    ): PostResponse {
+        if (!isStillScheduled(oldPost.id)) {
+            throw oldNotScheduledException()
+        }
+        val attachments = oldPost.attachments.sortedBy { it.position }
+        if (attachments.isEmpty()) {
+            val created = createScheduledPost(newText, newScheduledAt)
+            if (!isStillScheduled(oldPost.id)) {
+                rollbackCreatedPost(created.post.id)
+                throw oldNotScheduledException()
+            }
+            deleteOldScheduledPost(oldPost.id)
+            return created
+        }
+        val createdWorkDir = !workDir.exists()
+        if (createdWorkDir && !workDir.mkdirs() && !workDir.exists()) {
+            throw IOException("Failed to create work directory")
+        }
+        val tempFiles = mutableListOf<File>()
+        try {
+            val preparedFiles = mutableListOf<Pair<String, File>>()
+            val contentTypes = mutableListOf<String>()
+            for (index in attachments.indices) {
+                val attachment = attachments[index]
+                val filename = filenameForKey(attachment.r2Key)
+                val tempFile = File(workDir, "att_${index}_${filename}")
+                tempFiles += tempFile
+                downloadAttachment(attachment, tempFile, maxFileBytes)
+                preparedFiles += filename to tempFile
+                contentTypes += sniffContentType(tempFile) ?: contentTypeForKey(attachment.r2Key)
+            }
+            if (!isStillScheduled(oldPost.id)) {
+                throw oldNotScheduledException()
+            }
+            val prepared = preparePostUpload(
+                preparedFiles.mapIndexed { index, (filename, _) ->
+                    UploadFileSpec(
+                        filename = filename,
+                        contentType = contentTypes[index],
+                    )
+                },
+            )
+            if (prepared.uploads.size < attachments.size) {
+                throw ApiException(0, null, "アップロードの準備に失敗しました")
+            }
+            val uploader = MediaUploader(this)
+            for (index in attachments.indices) {
+                val upload = prepared.uploads[index]
+                val tempFile = preparedFiles[index].second
+                val contentType = contentTypes[index]
+                uploader.upload(
+                    uploadUrl = upload.uploadUrl,
+                    contentType = contentType,
+                    declaredSize = tempFile.length(),
+                    maxFileBytes = maxFileBytes,
+                    openInput = { tempFile.inputStream() },
+                )
+                tempFile.delete()
+            }
+            if (!isStillScheduled(oldPost.id)) {
+                throw oldNotScheduledException()
+            }
+            val created = commitPost(
+                postId = prepared.postId,
+                text = newText,
+                attachments = prepared.uploads.take(attachments.size).map {
+                    AttachmentInput(key = it.key, kind = it.kind)
+                },
+                scheduledAt = newScheduledAt,
+            )
+            if (!isStillScheduled(oldPost.id)) {
+                rollbackCreatedPost(created.post.id)
+                throw oldNotScheduledException()
+            }
+            deleteOldScheduledPost(oldPost.id)
+            return created
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            tempFiles.forEach { runCatching { it.delete() } }
+            if (createdWorkDir) {
+                runCatching { workDir.deleteRecursively() }
+            } else {
+                runCatching { workDir.delete() }
+            }
+        }
+    }
 
     suspend fun prepareReplyUpload(
         postId: String,

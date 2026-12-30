@@ -19,6 +19,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,9 +47,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -59,7 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,22 +79,77 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mikan256.flaxiapulse.BuildConfig
 import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
 import io.github.mikan256.flaxiapulse.R
+import io.github.mikan256.flaxiapulse.data.api.ApiException
+import io.github.mikan256.flaxiapulse.data.api.GameTitleRequest
+import io.github.mikan256.flaxiapulse.data.api.SubmitScoreRequest
+import io.github.mikan256.flaxiapulse.data.api.User
+import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
-import io.github.mikan256.flaxiapulse.data.auth.CookieStore
+import io.github.mikan256.flaxiapulse.data.multiplayer.MultiplayerSession
+import io.github.mikan256.flaxiapulse.data.multiplayer.parseGameBridgeMessage
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
+import io.github.mikan256.flaxiapulse.util.patchGameSdkForSandbox
 import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 private const val SANDBOX_PLAYER_BASE_URL = "https://sandbox.flaxia.app/game-loader/player"
 private const val SWF_PLAYER_BASE_URL = "https://flaxia.app/api/ogp-player/"
 private const val THREAD_BASE_URL = "https://flaxia.app/thread/"
-private const val WEB_ARCADE_BASE_URL = "https://flaxia.app/arcade/"
 private const val WEBVIEW_ORIGIN_URL = "https://flaxia.app"
-private const val MULTIPLAYER_BRIDGE_NAME = "FlaxiaAndroidMultiplayer"
+private const val SANDBOX_ORIGIN_URL = "https://sandbox.flaxia.app"
+private const val GAME_BRIDGE_NAME = "FlaxiaAndroidGame"
+private const val SDK_GAME_JS_PATH = "/sdk/game.js"
+private const val SDK_MULTIPLAYER_JS_PATH = "/sdk/multiplayer.js"
+private const val MAX_SCORE = 1_000_000_000.0
+private const val MAX_SCORE_LABEL_LENGTH = 64
+private const val MAX_TITLE_ID_LENGTH = 128
+private const val MAX_TITLE_NAME_LENGTH = 64
+private const val MAX_TITLE_DESCRIPTION_LENGTH = 200
+private const val MAX_TITLE_ICON_LENGTH = 512
+private const val MAX_TITLE_ERROR_CODE_LENGTH = 64
+private const val MAX_TITLE_ERROR_MESSAGE_LENGTH = 500
+private const val MAX_GAME_BRIDGE_MESSAGE_CHARS = 256_000
+private const val GAME_BRIDGE_TOKEN_PLACEHOLDER = "__FLX_BRIDGE_TOKEN__"
+private val GAME_TITLE_ID_REGEX = Regex("^[A-Za-z0-9._:-]+$")
+private val SERVER_ERROR_CODE_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]{0,63}$")
+private val bridgeTokenRandom = SecureRandom()
+
+private fun newBridgeToken(): String {
+    val bytes = ByteArray(16)
+    bridgeTokenRandom.nextBytes(bytes)
+    val hex = "0123456789abcdef"
+    return buildString(bytes.size * 2) {
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xFF
+            append(hex[value ushr 4])
+            append(hex[value and 0x0F])
+        }
+    }
+}
+
+private fun bridgeTokensMatch(expected: String?, actual: String?): Boolean {
+    if (expected.isNullOrEmpty() || actual == null) return false
+    return MessageDigest.isEqual(
+        expected.toByteArray(Charsets.UTF_8),
+        actual.toByteArray(Charsets.UTF_8),
+    )
+}
 
 private const val ALLOWED_HOST_ROOT = "flaxia.app"
 private const val ALLOWED_HOST_SANDBOX = "sandbox.flaxia.app"
@@ -177,6 +230,74 @@ private fun fetchSwfPlayerPage(url: String): WebResourceResponse? {
     } catch (_: Exception) {
         null
     }
+}
+
+// Sandbox games load the upstream SDK from /sdk/game.js (or /sdk/multiplayer.js). The SDK
+// hard-codes https://flaxia.app as its parent origin, while the loader page is served from
+// https://sandbox.flaxia.app; fetch a cookie-less copy, patch the default origin literals, and
+// serve the patched script so postMessage frames are not dropped by targetOrigin/origin checks.
+private val sdkFetchClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .build()
+}
+
+private const val SDK_PATCH_CACHE_TTL_MS = 30 * 60 * 1000L
+
+private val gameSdkPatchCache = AtomicReference<Pair<String, Long>?>(null)
+private val multiplayerSdkPatchCache = AtomicReference<Pair<String, Long>?>(null)
+
+private fun sdkPatchCacheFor(path: String): AtomicReference<Pair<String, Long>?> =
+    if (path == SDK_MULTIPLAYER_JS_PATH) multiplayerSdkPatchCache else gameSdkPatchCache
+
+private fun fetchPatchedGameSdk(path: String): String? {
+    return try {
+        val request = Request.Builder()
+            .url("$SANDBOX_ORIGIN_URL$path")
+            .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+            .header("Accept", "application/javascript")
+            .build()
+        sdkFetchClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body.string()
+            if (body.isBlank()) return null
+            patchGameSdkForSandbox(body, SANDBOX_ORIGIN_URL)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun fetchPatchedGameSdkResponse(path: String): WebResourceResponse? {
+    val cache = sdkPatchCacheFor(path)
+    val now = System.currentTimeMillis()
+    val cached = cache.get()
+    val patched = if (cached != null && (now - cached.second) in 0 until SDK_PATCH_CACHE_TTL_MS) {
+        cached.first
+    } else {
+        val fetched = fetchPatchedGameSdk(path)
+        if (fetched != null) {
+            cache.set(fetched to now)
+            fetched
+        } else {
+            // Serve the last good patched SDK until the next successful refresh; never fail a
+            // game load just because the SDK refetch failed while a stale copy exists.
+            cached?.first ?: return null
+        }
+    }
+    return WebResourceResponse(
+        "application/javascript",
+        "utf-8",
+        200,
+        "OK",
+        mapOf(
+            "Cache-Control" to "no-cache",
+            "Access-Control-Allow-Origin" to "*",
+        ),
+        ByteArrayInputStream(patched.toByteArray(Charsets.UTF_8)),
+    )
 }
 
 // Sandbox loader page (zip/html/wvfs) ships an experimental harness UI: a header with
@@ -361,43 +482,144 @@ private const val SWF_VIEWPORT_FIX_JS = """
 })();
 """
 
-// Sandbox games can request the official Flaxia multiplayer flow from inside their iframe
-// with window.parent.postMessage({ type: 'MULTIPLAYER_CONNECT', gameId, roomId? }, '*'). Bridge
-// that message to the Android side so the player can hand off to the official web Arcade page.
-private const val MULTIPLAYER_BRIDGE_JS = """
-(function () {
-  if (window.__flaxiaAndroidMultiplayerBound) return;
-  window.__flaxiaAndroidMultiplayerBound = true;
-  window.addEventListener('message', function (ev) {
+// Sandboxed game iframe sends protocol frames with window.parent.postMessage(...) from an
+// opaque origin (`event.origin === 'null'`). Only accept frames whose source is the game iframe
+// window, then forward the raw JSON into the native GameBridge. Parent→game replies are posted
+// back to the game iframe(s) via window.__flaxiaDispatchToGame.
+private const val GAME_BRIDGE_JS = """
+(function (token) {
+  if (window.__flaxiaBridgeInstalled) return;
+  window.__flaxiaBridgeInstalled = true;
+  function gameFrames() {
+    var list = [];
+    var nodes = document.querySelectorAll('#game iframe, main iframe');
+    if (!nodes || nodes.length === 0) nodes = document.querySelectorAll('iframe');
+    for (var i = 0; i < nodes.length; i++) {
+      var frame = nodes[i];
+      if (list.indexOf(frame) === -1) list.push(frame);
+    }
+    return list;
+  }
+  window.__flaxiaDispatchToGame = function (msg) {
     try {
-      var d = ev.data;
-      if (d && typeof d === 'object' && d.type === 'MULTIPLAYER_CONNECT') {
-        if (window.FlaxiaAndroidMultiplayer && window.FlaxiaAndroidMultiplayer.connect) {
-          window.FlaxiaAndroidMultiplayer.connect(
-            String(d.gameId || ''),
-            d.roomId ? String(d.roomId) : ''
-          );
+      var obj = typeof msg === 'string' ? JSON.parse(msg) : msg;
+      if (!obj || typeof obj !== 'object') return;
+      var frames = gameFrames();
+      for (var i = 0; i < frames.length; i++) {
+        var w = frames[i].contentWindow;
+        if (w) {
+          try {
+            w.postMessage(obj, '*');
+          } catch (e) {}
         }
       }
     } catch (e) {}
+  };
+  window.addEventListener('message', function (ev) {
+    try {
+      if (ev.origin !== 'null') return;
+      var frames = gameFrames();
+      var matched = false;
+      for (var i = 0; i < frames.length; i++) {
+        if (frames[i].contentWindow === ev.source) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) return;
+      var d = ev.data;
+      if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
+      var t = d.type;
+      var allowed = t.indexOf('MULTIPLAYER_') === 0 ||
+        t === 'CREATE_TITLE' ||
+        t === 'AWARD_TITLE' ||
+        t === 'POST_SCORE' ||
+        t === 'REQUEST_IDENTITY';
+      if (!allowed) return;
+      if (window.FlaxiaAndroidGame && typeof window.FlaxiaAndroidGame.send === 'function') {
+        window.FlaxiaAndroidGame.send(token, JSON.stringify(d));
+      }
+    } catch (e) {}
   });
-})();
+})("__FLX_BRIDGE_TOKEN__");
 """
 
-private class MultiplayerBridge(
-    private val postToMain: (() -> Unit) -> Unit,
-    private val onConnect: () -> Unit,
+private fun buildGameBridgeJs(token: String): String =
+    GAME_BRIDGE_JS.replace(GAME_BRIDGE_TOKEN_PLACEHOLDER, token)
+
+private class GameBridge(
+    private val currentToken: () -> String?,
+    private val onMessage: (String) -> Unit,
 ) {
-    private val handled = AtomicBoolean(false)
-
-    fun reset() {
-        handled.set(false)
-    }
-
     @JavascriptInterface
-    fun connect(gameId: String?, roomId: String?) {
-        if (!handled.compareAndSet(false, true)) return
-        postToMain(onConnect)
+    fun send(token: String?, json: String?) {
+        if (!bridgeTokensMatch(currentToken(), token)) return
+        if (json == null || json.isBlank() || json.length > MAX_GAME_BRIDGE_MESSAGE_CHARS) return
+        onMessage(json)
+    }
+}
+
+private fun buildPlayerIdentityMessage(authState: AuthState): String =
+    buildJsonObject {
+        put("type", "PLAYER_IDENTITY")
+        put("identity", buildPlayerIdentity(authState))
+    }.toString()
+
+private fun buildPlayerIdentity(authState: AuthState): JsonElement {
+    val user = (authState as? AuthState.LoggedIn)?.user
+    if (user == null) {
+        return buildJsonObject {
+            put("userId", JsonNull)
+            put("username", JsonNull)
+            put("displayName", JsonNull)
+            put("avatarKey", JsonNull)
+            put("equippedTitle", JsonNull)
+        }
+    }
+    return buildJsonObject {
+        put("userId", JsonPrimitive(user.id))
+        put("username", JsonPrimitive(user.username))
+        put("displayName", user.displayName?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("avatarKey", user.avatarKey?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("equippedTitle", buildEquippedTitle(user))
+    }
+}
+
+private fun buildEquippedTitle(user: User): JsonElement {
+    val titleId = user.equippedTitleId ?: return JsonNull
+    return buildJsonObject {
+        put("id", JsonPrimitive(titleId))
+        put("name", JsonPrimitive(user.titleName ?: ""))
+        put("nameJa", JsonPrimitive(user.titleNameJa ?: ""))
+        put("description", JsonPrimitive(user.titleDescription ?: ""))
+        put("descriptionJa", JsonPrimitive(user.titleDescriptionJa ?: ""))
+        put("icon", JsonPrimitive(user.titleIcon ?: ""))
+    }
+}
+
+private fun titleErrorMessage(code: String, message: String, titleId: String?): String =
+    buildJsonObject {
+        put("type", "TITLE_ERROR")
+        put("code", code.take(MAX_TITLE_ERROR_CODE_LENGTH))
+        put("message", message.take(MAX_TITLE_ERROR_MESSAGE_LENGTH))
+        if (titleId != null) {
+            put("titleId", titleId.take(MAX_TITLE_ID_LENGTH))
+        }
+    }.toString()
+
+private fun titleErrorCode(exception: ApiException): String {
+    val serverCode = exception.errorCode?.trim()
+    if (serverCode != null && serverCode.isNotEmpty() && SERVER_ERROR_CODE_REGEX.matches(serverCode)) {
+        return serverCode.take(MAX_TITLE_ERROR_CODE_LENGTH)
+    }
+    return when (exception.status) {
+        400 -> "INVALID_TITLE"
+        401 -> "UNAUTHENTICATED"
+        403 -> "FORBIDDEN"
+        404 -> "POST_NOT_FOUND"
+        409 -> "TITLE_CONFLICT"
+        429 -> "RATE_LIMITED"
+        else -> "INTERNAL"
     }
 }
 
@@ -415,10 +637,6 @@ fun GamePlayerScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val rootView = LocalView.current
-    val container = (context.applicationContext as FlaxiaPulseApp).container
-    val cookieStore = container.cookieStore
-    val authState by container.authRepository.authState.collectAsStateWithLifecycle()
-    val currentAuthState by rememberUpdatedState(authState)
     val threadUrl = remember(postId) { "$THREAD_BASE_URL${Uri.encode(postId)}" }
 
     var reloadSignal by remember(postId) { mutableStateOf(0) }
@@ -427,9 +645,6 @@ fun GamePlayerScreen(
         mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
     }
     var postBrowserOpenFailed by remember(postId) { mutableStateOf(false) }
-    var webModeUrl by remember(postId) { mutableStateOf<String?>(null) }
-    var showMultiplayerLoginDialog by remember(postId) { mutableStateOf(false) }
-    var bridgeResetSignal by remember(postId) { mutableStateOf(0) }
 
     LaunchedEffect(postId) {
         viewModel.load(postId)
@@ -450,18 +665,6 @@ fun GamePlayerScreen(
             "$SWF_PLAYER_BASE_URL${Uri.encode(postId)}"
         } else {
             "$SANDBOX_PLAYER_BASE_URL?post=${Uri.encode(postId)}"
-        }
-    }
-
-    val handleMultiplayerRequest: () -> Unit = {
-        if (webModeUrl == null && !showMultiplayerLoginDialog) {
-            val sessionReady = currentAuthState is AuthState.LoggedIn &&
-                !cookieStore.sessionCookieValue().isNullOrBlank()
-            if (sessionReady) {
-                webModeUrl = "$WEB_ARCADE_BASE_URL${Uri.encode(postId)}"
-            } else {
-                showMultiplayerLoginDialog = true
-            }
         }
     }
 
@@ -539,15 +742,12 @@ fun GamePlayerScreen(
                         PostLoadingState()
                     }
                     post != null -> {
-                        key(postId, playerUrl, webModeUrl) {
+                        key(postId, playerUrl) {
                             PlayerViewport(
-                                playerUrl = webModeUrl ?: playerUrl,
-                                isSwf = webModeUrl == null && isSwf,
-                                isWebMode = webModeUrl != null,
-                                cookieStore = cookieStore,
+                                postId = postId,
+                                playerUrl = playerUrl,
+                                isSwf = isSwf,
                                 reloadSignal = reloadSignal,
-                                bridgeResetSignal = bridgeResetSignal,
-                                onMultiplayerRequested = handleMultiplayerRequest,
                                 onShowCustomView = showCustomView,
                                 onHideCustomView = hideCustomView,
                             )
@@ -564,22 +764,6 @@ fun GamePlayerScreen(
                             onOpenBrowser = {
                                 postBrowserOpenFailed = !openInSystemBrowser(context, threadUrl)
                             },
-                        )
-                    }
-                }
-                if (webModeUrl != null) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp),
-                        shape = FlaxiaPillShape,
-                        color = Color.Black.copy(alpha = 0.65f),
-                        contentColor = Color.White,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.arcade_multiplayer_web_banner),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }
@@ -617,47 +801,36 @@ fun GamePlayerScreen(
             }
         }
 
-        if (showMultiplayerLoginDialog) {
-            val dismissLoginDialog: () -> Unit = {
-                showMultiplayerLoginDialog = false
-                // Allow the sandbox bridge to request the handoff again after login/retry.
-                bridgeResetSignal++
-            }
-            AlertDialog(
-                onDismissRequest = dismissLoginDialog,
-                title = { Text(stringResource(R.string.arcade_multiplayer_title)) },
-                text = { Text(stringResource(R.string.arcade_multiplayer_login_required)) },
-                confirmButton = {
-                    TextButton(onClick = dismissLoginDialog) {
-                        Text(stringResource(R.string.arcade_multiplayer_close))
-                    }
-                },
-            )
-        }
     }
 }
 
 // Lint's JavascriptInterface check cannot resolve the remembered local bridge instance here;
-// MultiplayerBridge.connect is annotated with @JavascriptInterface.
+// GameBridge.send is annotated with @JavascriptInterface.
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 private fun PlayerViewport(
+    postId: String,
     playerUrl: String,
     isSwf: Boolean,
-    isWebMode: Boolean,
-    cookieStore: CookieStore,
     reloadSignal: Int,
-    bridgeResetSignal: Int,
-    onMultiplayerRequested: () -> Unit,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
     onHideCustomView: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val container = remember(context) {
+        (context.applicationContext as FlaxiaPulseApp).container
+    }
     val backgroundColorArgb = MaterialTheme.colorScheme.background.toArgb()
     val openFailedMessage = stringResource(R.string.arcade_open_failed)
     val gameErrorMessage = stringResource(R.string.arcade_game_error)
     val httpErrorFormat = stringResource(R.string.arcade_http_error)
+    val titleCreatedMessage = stringResource(R.string.arcade_title_created)
+    val titleAwardedMessage = stringResource(R.string.arcade_title_awarded)
+    val titleInvalidMessage = stringResource(R.string.arcade_title_invalid)
+    val titleNetworkErrorMessage = stringResource(R.string.arcade_title_network_error)
+    val titleInternalErrorMessage = stringResource(R.string.arcade_title_internal_error)
+    val scoreFailedMessage = stringResource(R.string.arcade_score_failed)
 
     var progress by remember(playerUrl) { mutableStateOf(0) }
     var pageLoaded by remember(playerUrl) { mutableStateOf(false) }
@@ -665,13 +838,211 @@ private fun PlayerViewport(
     var canGoBack by remember(playerUrl) { mutableStateOf(false) }
     var currentUrl by remember(playerUrl) { mutableStateOf(playerUrl) }
 
-    val currentOnMultiplayerRequested by rememberUpdatedState(onMultiplayerRequested)
+    val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val multiplayerBridge: MultiplayerBridge = remember(playerUrl) {
-        MultiplayerBridge(
-            postToMain = { action -> mainHandler.post(Runnable { action() }) },
-            onConnect = { currentOnMultiplayerRequested() },
-        )
+    val disposed = remember { AtomicBoolean(false) }
+    val webViewRef = remember { AtomicReference<WebView?>(null) }
+    val bridgeToken = remember { AtomicReference<String?>(null) }
+
+    val dispatchToGame: (String) -> Unit = { parentJson ->
+        if (!disposed.get()) {
+            val view = webViewRef.get()
+            if (view != null) {
+                val quoted = JsonPrimitive(parentJson).toString()
+                view.evaluateJavascript(
+                    "window.__flaxiaDispatchToGame && window.__flaxiaDispatchToGame($quoted)",
+                    null,
+                )
+            }
+        }
+    }
+
+    val session: MultiplayerSession = remember {
+        MultiplayerSession(container.multiplayerRepository) { parentJson ->
+            mainHandler.post {
+                if (!disposed.get()) dispatchToGame(parentJson)
+            }
+        }
+    }
+
+    fun handleGameBridgeMessage(json: String) {
+        val message = parseGameBridgeMessage(json) ?: return
+        when (message.type) {
+            "REQUEST_IDENTITY" -> {
+                dispatchToGame(buildPlayerIdentityMessage(container.authRepository.authState.value))
+            }
+
+            "CREATE_TITLE", "AWARD_TITLE" -> {
+                val create = message.type == "CREATE_TITLE"
+                val rawTitleId = message.stringField("titleId")
+                val name = message.stringField("name")
+                if (rawTitleId == null || rawTitleId.isBlank() || name == null || name.isBlank()) {
+                    dispatchToGame(
+                        titleErrorMessage(
+                            code = "INVALID_TITLE",
+                            message = titleInvalidMessage,
+                            titleId = rawTitleId?.takeIf { it.isNotBlank() },
+                        ),
+                    )
+                    return
+                }
+                if (rawTitleId.length > MAX_TITLE_ID_LENGTH ||
+                    name.length > MAX_TITLE_NAME_LENGTH ||
+                    !GAME_TITLE_ID_REGEX.matches(rawTitleId)
+                ) {
+                    dispatchToGame(
+                        titleErrorMessage(
+                            code = "INVALID_TITLE",
+                            message = titleInvalidMessage,
+                            titleId = rawTitleId,
+                        ),
+                    )
+                    return
+                }
+                val nameJa = message.stringField("nameJa")
+                val description = message.stringField("description")
+                val descriptionJa = message.stringField("descriptionJa")
+                val icon = message.stringField("icon")
+                if ((nameJa != null && nameJa.length > MAX_TITLE_NAME_LENGTH) ||
+                    (description != null && description.length > MAX_TITLE_DESCRIPTION_LENGTH) ||
+                    (descriptionJa != null && descriptionJa.length > MAX_TITLE_DESCRIPTION_LENGTH) ||
+                    (icon != null && icon.length > MAX_TITLE_ICON_LENGTH)
+                ) {
+                    dispatchToGame(
+                        titleErrorMessage(
+                            code = "INVALID_TITLE",
+                            message = titleInvalidMessage,
+                            titleId = rawTitleId,
+                        ),
+                    )
+                    return
+                }
+                val titleId = rawTitleId
+                val request = GameTitleRequest(
+                    postId = postId,
+                    titleId = titleId,
+                    name = name,
+                    nameJa = nameJa,
+                    description = description,
+                    descriptionJa = descriptionJa,
+                    icon = icon,
+                )
+                scope.launch {
+                    try {
+                        if (create) {
+                            container.userRepository.createGameTitle(request)
+                        } else {
+                            container.userRepository.awardGameTitle(request)
+                        }
+                        if (!disposed.get()) {
+                            dispatchToGame(
+                                buildJsonObject {
+                                    put("type", if (create) "TITLE_CREATED" else "TITLE_AWARDED")
+                                    put("titleId", titleId)
+                                }.toString(),
+                            )
+                            Toast.makeText(
+                                context,
+                                if (create) titleCreatedMessage else titleAwardedMessage,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ApiException) {
+                        if (!disposed.get()) {
+                            dispatchToGame(
+                                titleErrorMessage(
+                                    code = titleErrorCode(e),
+                                    message = e.toUserMessage(),
+                                    titleId = titleId,
+                                ),
+                            )
+                        }
+                    } catch (_: IOException) {
+                        if (!disposed.get()) {
+                            dispatchToGame(
+                                titleErrorMessage(
+                                    code = "NETWORK",
+                                    message = titleNetworkErrorMessage,
+                                    titleId = titleId,
+                                ),
+                            )
+                        }
+                    } catch (_: Exception) {
+                        if (!disposed.get()) {
+                            dispatchToGame(
+                                titleErrorMessage(
+                                    code = "INTERNAL",
+                                    message = titleInternalErrorMessage,
+                                    titleId = titleId,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            "POST_SCORE" -> {
+                val scoreElement = message.payload["score"]
+                val score = if (scoreElement is JsonPrimitive && !scoreElement.isString) {
+                    scoreElement.doubleOrNull
+                } else {
+                    null
+                }
+                val labelElement = message.payload["label"]
+                val label = when {
+                    labelElement == null || labelElement is JsonNull -> ""
+                    labelElement is JsonPrimitive && labelElement.isString -> labelElement.content
+                    else -> null
+                }
+                if (score == null || !score.isFinite() || score < 0.0 || score > MAX_SCORE ||
+                    label == null || label.length > MAX_SCORE_LABEL_LENGTH
+                ) {
+                    return
+                }
+                val requestedScore = score
+                val requestedLabel = label
+                scope.launch {
+                    try {
+                        val response = container.multiplayerRepository.submitScore(
+                            SubmitScoreRequest(
+                                gameId = postId,
+                                score = requestedScore,
+                                label = requestedLabel,
+                            ),
+                        )
+                        if (!disposed.get()) {
+                            val responseScore = response.score
+                            val submittedScore = if (!responseScore.isFinite() ||
+                                responseScore < 0.0 || responseScore > MAX_SCORE ||
+                                (responseScore == 0.0 && requestedScore != 0.0)
+                            ) {
+                                requestedScore
+                            } else {
+                                responseScore
+                            }
+                            val submittedLabel = response.label ?: requestedLabel
+                            dispatchToGame(
+                                buildJsonObject {
+                                    put("type", "SCORE_SUBMITTED")
+                                    put("score", JsonPrimitive(submittedScore))
+                                    put("label", submittedLabel)
+                                }.toString(),
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (!disposed.get()) {
+                            Toast.makeText(context, scoreFailedMessage, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+
+            else -> session.handleGameMessage(json)
+        }
     }
 
     val openExternalUrl: (String) -> Unit = { url ->
@@ -706,18 +1077,38 @@ private fun PlayerViewport(
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
             }
-            if (!isSwf && !isWebMode) {
-                addJavascriptInterface(multiplayerBridge, MULTIPLAYER_BRIDGE_NAME)
+            if (!isSwf) {
+                addJavascriptInterface(
+                    GameBridge(
+                        currentToken = { bridgeToken.get() },
+                        onMessage = { json ->
+                            mainHandler.post {
+                                if (!disposed.get()) handleGameBridgeMessage(json)
+                            }
+                        },
+                    ),
+                    GAME_BRIDGE_NAME,
+                )
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest?,
                 ): WebResourceResponse? {
-                    if (!isSwf || request == null || !request.isForMainFrame) return null
-                    val url = request.url?.toString() ?: return null
-                    if (!url.startsWith(SWF_PLAYER_BASE_URL)) return null
-                    return fetchSwfPlayerPage(url)
+                    if (request == null) return null
+                    val uri = request.url ?: return null
+                    if (isSwf) {
+                        if (!request.isForMainFrame) return null
+                        val url = uri.toString()
+                        if (!url.startsWith(SWF_PLAYER_BASE_URL)) return null
+                        return fetchSwfPlayerPage(url)
+                    }
+                    if (!request.method.equals("GET", ignoreCase = true)) return null
+                    val host = uri.host?.lowercase() ?: return null
+                    if (host != ALLOWED_HOST_ROOT && host != ALLOWED_HOST_SANDBOX) return null
+                    val path = uri.path ?: return null
+                    if (path != SDK_GAME_JS_PATH && path != SDK_MULTIPLAYER_JS_PATH) return null
+                    return fetchPatchedGameSdkResponse(path)
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -740,9 +1131,9 @@ private fun PlayerViewport(
                     webError = null
                     if (!url.isNullOrBlank()) currentUrl = url
                     canGoBack = view?.canGoBack() == true
-                    // A new page load (including reload/refresh after login) is a fresh handoff
-                    // opportunity; the JS bridge stays one-shot per page.
-                    if (!isSwf && !isWebMode) multiplayerBridge.reset()
+                    // Rotate the native bridge token per page load so leaked/stale page tokens
+                    // cannot invoke the bridge after navigation.
+                    bridgeToken.set(newBridgeToken())
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -752,13 +1143,12 @@ private fun PlayerViewport(
                     if (!url.isNullOrBlank()) currentUrl = url
                     canGoBack = view?.canGoBack() == true
                     if (webError == null) {
-                        when {
-                            isWebMode -> Unit
-                            isSwf -> view?.evaluateJavascript(SWF_VIEWPORT_FIX_JS, null)
-                            else -> {
-                                view?.evaluateJavascript(SANDBOX_FOCUS_JS, null)
-                                view?.evaluateJavascript(MULTIPLAYER_BRIDGE_JS, null)
-                            }
+                        if (isSwf) {
+                            view?.evaluateJavascript(SWF_VIEWPORT_FIX_JS, null)
+                        } else {
+                            view?.evaluateJavascript(SANDBOX_FOCUS_JS, null)
+                            val token = bridgeToken.get() ?: newBridgeToken().also { bridgeToken.set(it) }
+                            view?.evaluateJavascript(buildGameBridgeJs(token), null)
                         }
                     }
                 }
@@ -818,30 +1208,10 @@ private fun PlayerViewport(
                     onHideCustomView()
                 }
             }
-            if (isWebMode) {
-                // Sync the app session cookie into the WebView before loading the official
-                // Flaxia web Arcade page, which attaches the official MultiplayerManager.
-                // Never log the cookie value.
-                val cookieManager = CookieManager.getInstance()
-                cookieManager.setAcceptCookie(true)
-                cookieStore.sessionCookieValue()?.let { sessionValue ->
-                    cookieManager.setCookie(
-                        WEBVIEW_ORIGIN_URL,
-                        "session=$sessionValue; Path=/; Domain=flaxia.app; Secure; HttpOnly",
-                    )
-                }
-                cookieManager.flush()
-            } else {
-                // A previous web-mode handoff may have left the app session cookie in the shared
-                // WebView cookie jar (e.g., process killed before dispose). Never let sandbox/SWF
-                // pages receive it; clear it proactively before loading. Never log the value.
-                val cookieManager = CookieManager.getInstance()
-                cookieManager.setCookie(
-                    WEBVIEW_ORIGIN_URL,
-                    "session=; Max-Age=0; Path=/; Domain=flaxia.app; Secure; HttpOnly",
-                )
-                cookieManager.flush()
-            }
+            // Sandbox/SWF pages never use the app session cookie. Clear any stale session
+            // cookie left in the shared WebView cookie jar before loading. Never log the value.
+            clearWebViewSessionCookie()
+            webViewRef.set(this)
             loadUrl(playerUrl)
         }
     }
@@ -856,12 +1226,6 @@ private fun PlayerViewport(
     LaunchedEffect(reloadSignal) {
         if (reloadSignal > 0) {
             reloadPlayer()
-        }
-    }
-
-    LaunchedEffect(bridgeResetSignal) {
-        if (bridgeResetSignal > 0 && !isSwf && !isWebMode) {
-            multiplayerBridge.reset()
         }
     }
 
@@ -881,23 +1245,18 @@ private fun PlayerViewport(
 
     DisposableEffect(webView) {
         onDispose {
+            disposed.set(true)
+            bridgeToken.set(null)
+            session.dispose()
+            webViewRef.set(null)
             webView.setOnLongClickListener(null)
-            webView.removeJavascriptInterface(MULTIPLAYER_BRIDGE_NAME)
+            webView.removeJavascriptInterface(GAME_BRIDGE_NAME)
             webView.stopLoading()
             webView.webViewClient = WebViewClient()
             webView.webChromeClient = WebChromeClient()
             webView.loadUrl("about:blank")
             webView.destroy()
-            if (isWebMode) {
-                // Remove the synced app session cookie from the shared WebView cookie jar
-                // after the official multiplayer page closes.
-                val cookieManager = CookieManager.getInstance()
-                cookieManager.setCookie(
-                    WEBVIEW_ORIGIN_URL,
-                    "session=; Max-Age=0; Path=/; Domain=flaxia.app; Secure; HttpOnly",
-                )
-                cookieManager.flush()
-            }
+            clearWebViewSessionCookie()
         }
     }
 
@@ -1058,6 +1417,16 @@ private fun PostLoadErrorState(
             )
         }
     }
+}
+
+private fun clearWebViewSessionCookie() {
+    // Never log the cookie value. Sandbox/SWF pages must never see the app session cookie.
+    val cookieManager = CookieManager.getInstance()
+    cookieManager.setCookie(
+        WEBVIEW_ORIGIN_URL,
+        "session=; Max-Age=0; Path=/; Domain=flaxia.app; Secure; HttpOnly",
+    )
+    cookieManager.flush()
 }
 
 private fun isAllowedFlaxiaHost(host: String): Boolean =

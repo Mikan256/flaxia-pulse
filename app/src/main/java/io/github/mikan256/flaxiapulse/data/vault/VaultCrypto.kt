@@ -308,6 +308,12 @@ object VaultCrypto {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
+    /** 32 random bytes for a fresh Vault Key (VK). Caller owns zeroization. */
+    fun generateVaultKey(): ByteArray = ByteArray(VAULT_KEY_BYTES).also { secureRandom.nextBytes(it) }
+
+    /** 16 random bytes for a Vault envelope salt (password or recovery). */
+    fun generateVaultSalt(): ByteArray = ByteArray(VAULT_SALT_BYTES).also { secureRandom.nextBytes(it) }
+
     // ─── Recovery phrase ─────────────────────────────────────────────────────
 
     /** BIP-39-style NFKD normalization + trim + whitespace collapse (matches upstream). */
