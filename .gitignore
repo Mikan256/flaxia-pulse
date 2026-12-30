@@ -1,0 +1,43 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+app/build/
+captures/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.log
+
+# Local configuration (SDK path, machine-specific settings)
+local.properties
+
+# Kotlin
+.kotlin/
+kotlin-js-store/
+
+# IDE / editor
+.idea/
+*.iml
+*.ipr
+*.iws
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Signing material and secrets (never commit)
+keystore*
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
+
+# OpenCode local-only data (keep opencode.jsonc and tui.json tracked)
+.opencode/plans/
+.opencode/cache/
+.opencode/state/

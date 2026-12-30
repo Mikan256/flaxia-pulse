@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": ["AGENTS.md"],
+  "references": {
+    "flaxia": {
+      "repository": "github.com/TeamFlaxia/flaxia",
+      "description": "Upstream Flaxia web app and REST API reference"
+    }
+  },
+  // V1-compatible permission format (object of rule -> ask/allow/deny).
+  "permission": {
+    "read": "allow",
+    "glob": "allow",
+    "grep": "allow",
+    "bash": {
+      "./gradlew *": "allow",
+      "git push*": "ask",
+      "gh *": "ask"
+    }
+  }
+}
