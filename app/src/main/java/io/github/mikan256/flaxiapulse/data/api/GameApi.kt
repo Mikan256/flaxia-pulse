@@ -6,9 +6,14 @@ suspend fun FlaxiaApi.getGames(
     offset: Int? = null,
     token: String? = null,
     cursor: String? = null,
+    recommended: Boolean = false,
 ): ArcadeGamePage {
     val builder = urlBuilder("api", "games").apply {
-        if (shuffle) addQueryParameter("shuffle", "true")
+        if (recommended) {
+            addQueryParameter("recommended", "true")
+        } else if (shuffle) {
+            addQueryParameter("shuffle", "true")
+        }
         addQueryParameter("limit", limit.toString())
         if (offset != null && offset > 0) addQueryParameter("offset", offset.toString())
         if (!token.isNullOrBlank()) addQueryParameter("token", token)

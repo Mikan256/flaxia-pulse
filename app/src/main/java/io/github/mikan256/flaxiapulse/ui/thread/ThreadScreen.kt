@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -46,11 +47,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.Attachment
@@ -58,6 +63,9 @@ import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
 import io.github.mikan256.flaxiapulse.ui.components.InlineError
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
@@ -106,14 +114,22 @@ fun ThreadScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.thread_title)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.thread_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 },
@@ -148,7 +164,7 @@ fun ThreadScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                        contentPadding = PaddingValues(bottom = 8.dp),
+                        contentPadding = PaddingValues(bottom = 12.dp),
                     ) {
                         item(key = "root_${root.id}") {
                             Column {
@@ -190,10 +206,11 @@ fun ThreadScreen(
                         }
                         item(key = "replies_header") {
                             Text(
-                                text = "返信 (${uiState.replies.size})",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = stringResource(R.string.thread_replies_header, uiState.replies.size),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                letterSpacing = 0.8.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                             )
                         }
                         if (uiState.replies.isEmpty()) {
@@ -207,10 +224,22 @@ fun ThreadScreen(
                             }
                         }
                         items(uiState.replies, key = { it.id }) { reply ->
+                            val depth = reply.depth.coerceIn(0, 3)
+                            val connectorColor = MaterialTheme.colorScheme.outlineVariant
                             Column(
-                                modifier = Modifier.padding(
-                                    start = (reply.depth.coerceIn(0, 3) * 10).dp,
-                                ),
+                                modifier = Modifier
+                                    .drawBehind {
+                                        if (depth > 0) {
+                                            val x = 5.dp.toPx()
+                                            drawLine(
+                                                color = connectorColor,
+                                                start = Offset(x, 0f),
+                                                end = Offset(x, size.height),
+                                                strokeWidth = 2.dp.toPx(),
+                                            )
+                                        }
+                                    }
+                                    .padding(start = (depth * 14).dp),
                             ) {
                                 PostCard(
                                     post = reply,
@@ -283,7 +312,12 @@ fun ThreadScreen(
     if (deleting != null) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text(stringResource(R.string.thread_delete_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.thread_delete_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
             text = { Text(stringResource(R.string.thread_delete_message)) },
             confirmButton = {
                 TextButton(
@@ -303,6 +337,8 @@ fun ThreadScreen(
                     Text(stringResource(R.string.thread_cancel))
                 }
             },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
         )
     }
 }
@@ -316,17 +352,23 @@ private fun EditPostDialog(
     var text by remember(post.id) { mutableStateOf(post.text) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.action_edit)) },
+        title = {
+            Text(
+                text = stringResource(R.string.action_edit),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
         text = {
             Column {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaInputShape,
                     isError = text.length > PostText.MAX_LENGTH,
                     maxLines = 6,
                 )
-                Spacer(Modifier.size(4.dp))
+                Spacer(Modifier.size(6.dp))
                 CounterText(count = text.length, max = PostText.MAX_LENGTH)
             }
         },
@@ -334,6 +376,7 @@ private fun EditPostDialog(
             Button(
                 onClick = { onSave(text) },
                 enabled = PostText.isValid(text),
+                shape = FlaxiaPillShape,
             ) {
                 Text(stringResource(R.string.thread_save))
             }
@@ -343,6 +386,8 @@ private fun EditPostDialog(
                 Text(stringResource(R.string.thread_cancel))
             }
         },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
     )
 }
 
@@ -381,54 +426,67 @@ private fun ReplyBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 if (!isLoggedIn) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             text = stringResource(R.string.reply_login_required),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = onLogin) {
+                        Spacer(Modifier.width(12.dp))
+                        Button(
+                            onClick = onLogin,
+                            shape = FlaxiaPillShape,
+                        ) {
                             Text(stringResource(R.string.action_login))
                         }
                     }
                 } else {
                     if (attachment != null) {
-                        Row(
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(bottom = 8.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_attach),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = attachment.filename,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = onRemoveAttachment,
-                                enabled = !isSending,
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(
-                                        R.string.thread_remove_attachment,
-                                    ),
+                                    painter = painterResource(R.drawable.ic_attach),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
                                 )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = attachment.filename,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = onRemoveAttachment,
+                                    enabled = !isSending,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(
+                                            R.string.thread_remove_attachment,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -440,12 +498,14 @@ private fun ReplyBar(
                             Icon(
                                 painter = painterResource(R.drawable.ic_attach),
                                 contentDescription = stringResource(R.string.thread_attach),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         OutlinedTextField(
                             value = text,
                             onValueChange = onTextChange,
                             modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(20.dp),
                             placeholder = { Text(stringResource(R.string.reply_placeholder)) },
                             enabled = !isSending,
                             isError = text.length > PostText.MAX_LENGTH,
@@ -455,7 +515,8 @@ private fun ReplyBar(
                         Button(
                             onClick = onSend,
                             enabled = PostText.isValid(text) && !isSending,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            shape = FlaxiaPillShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         ) {
                             if (isSending) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -475,7 +536,7 @@ private fun ReplyBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 2.dp),
+                            .padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CounterText(count = text.length, max = PostText.MAX_LENGTH)

@@ -1,11 +1,5 @@
 package io.github.mikan256.flaxiapulse.ui.notifications
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -20,33 +14,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,9 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -72,9 +56,7 @@ import io.github.mikan256.flaxiapulse.ui.components.LoginPrompt
 import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.components.parseNameColor
 import io.github.mikan256.flaxiapulse.util.TimeFormat
-import io.github.mikan256.flaxiapulse.work.NotificationPollScheduler
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,69 +85,19 @@ fun NotificationsScreen(
         viewModel.consumeMessage()
     }
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val bgEnabledMessage = stringResource(R.string.bg_notifications_enabled_message)
-    val bgDisabledMessage = stringResource(R.string.bg_notifications_disabled_message)
-    val permissionRequiredMessage = stringResource(R.string.bg_notifications_permission_required)
-    var backgroundEnabled by remember { mutableStateOf(NotificationPollScheduler.isEnabled(context)) }
-    var notificationPermissionGranted by remember {
-        mutableStateOf(hasPostNotificationPermission(context))
-    }
-
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                backgroundEnabled = NotificationPollScheduler.isEnabled(context)
-                notificationPermissionGranted = hasPostNotificationPermission(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        notificationPermissionGranted = granted
-        if (granted) {
-            NotificationPollScheduler.setEnabled(context, true)
-            backgroundEnabled = true
-            scope.launch { snackbarHostState.showSnackbar(bgEnabledMessage) }
-        } else {
-            backgroundEnabled = false
-            scope.launch { snackbarHostState.showSnackbar(permissionRequiredMessage) }
-        }
-    }
-
-    val onToggleBackgroundNotifications: (Boolean) -> Unit = { checked ->
-        when {
-            !checked -> {
-                NotificationPollScheduler.setEnabled(context, false)
-                backgroundEnabled = false
-                scope.launch { snackbarHostState.showSnackbar(bgDisabledMessage) }
-            }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionGranted -> {
-                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            else -> {
-                NotificationPollScheduler.setEnabled(context, true)
-                backgroundEnabled = true
-                scope.launch { snackbarHostState.showSnackbar(bgEnabledMessage) }
-            }
-        }
-    }
-
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        if (uiState.unreadCount > 0) {
+                        text = if (uiState.unreadCount > 0) {
                             stringResource(R.string.unread_count_title, uiState.unreadCount)
                         } else {
                             stringResource(R.string.notifications_title)
                         },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                     )
                 },
                 actions = {
@@ -207,16 +139,6 @@ fun NotificationsScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        if (uiState.isLoggedIn) {
-                            item(key = "background_notifications") {
-                                BackgroundNotificationsCard(
-                                    enabled = backgroundEnabled,
-                                    permissionGranted = notificationPermissionGranted,
-                                    onToggle = onToggleBackgroundNotifications,
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                        }
                         if (uiState.notifications.isEmpty()) {
                             item(key = "empty") {
                                 Box(modifier = Modifier.fillParentMaxSize()) {
@@ -239,63 +161,6 @@ fun NotificationsScreen(
         }
     }
 }
-
-@Composable
-private fun BackgroundNotificationsCard(
-    enabled: Boolean,
-    permissionGranted: Boolean,
-    onToggle: (Boolean) -> Unit,
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.bg_notifications_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    text = stringResource(R.string.bg_notifications_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!permissionGranted) {
-                    Spacer(Modifier.size(4.dp))
-                    Text(
-                        text = stringResource(R.string.bg_notifications_permission_required),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = enabled,
-                onCheckedChange = onToggle,
-            )
-        }
-    }
-}
-
-private fun hasPostNotificationPermission(context: Context): Boolean =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
 
 @Composable
 private fun NotificationRow(
@@ -340,7 +205,7 @@ private fun NotificationRow(
             .fillMaxWidth()
             .background(
                 if (!notification.read) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 } else {
                     Color.Transparent
                 },
@@ -348,7 +213,7 @@ private fun NotificationRow(
             .clickable(enabled = notification.postId != null) {
                 notification.postId?.let(onClick)
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
         UserAvatar(
@@ -357,13 +222,13 @@ private fun NotificationRow(
             displayName = displayName,
             size = 40.dp,
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = buildAnnotatedString {
                     withStyle(
                         SpanStyle(
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = actorNameColor ?: surfaceColor,
                         ),
                     ) {
@@ -387,7 +252,7 @@ private fun NotificationRow(
             )
             val preview = notification.postTextPreview
             if (!preview.isNullOrBlank()) {
-                Spacer(Modifier.size(2.dp))
+                Spacer(Modifier.size(4.dp))
                 Text(
                     text = preview,
                     style = MaterialTheme.typography.bodySmall,
@@ -396,7 +261,7 @@ private fun NotificationRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.size(2.dp))
+            Spacer(Modifier.size(4.dp))
             Text(
                 text = TimeFormat.relative(notification.createdAt),
                 style = MaterialTheme.typography.labelSmall,

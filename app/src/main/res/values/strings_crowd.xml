@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="crowd_section_title">Flaxia Crowd</string>
+    <string name="crowd_join_title">Flaxia Crowd に参加</string>
+    <string name="crowd_join_desc">端末の計算資源で Flaxia の分散処理を手伝います。モデルのダウンロード（数百MB〜1GB以上）・通信・メモリ・バッテリーを消費し、発熱する場合があります。</string>
+    <string name="crowd_background_title">バックグラウンドで実行</string>
+    <string name="crowd_status_running">バックグラウンドで実行中です（通知から停止できます）</string>
+    <string name="crowd_login_required">Flaxia にログインすると Crowd に参加できます。</string>
+    <string name="crowd_enabled_message">有効にしました</string>
+    <string name="crowd_disabled_message">Flaxia Crowd を停止しました</string>
+    <string name="crowd_enable_failed">開始できませんでした</string>
+    <string name="crowd_review_desc">公式設定画面で同意と状態を確認できます</string>
+    <string name="crowd_review_settings">同意・設定を確認</string>
+    <string name="crowd_consent_sheet_title">Flaxia Crowd の設定</string>
+    <string name="crowd_consent_disclosure">Flaxia Crowd は端末の計算資源を使って Flaxia の分散処理に参加する任意の機能です。モデルのダウンロード（数百MB〜1GB以上）・通信・メモリ・バッテリーを消費し、発熱する場合があります。</string>
+    <string name="crowd_consent_hint">この画面は公式の Flaxia 設定ページを表示しています。Crowd のスイッチを ON にすると同意が保存され参加が開始されます。バックグラウンドで実行すると常駐通知が表示され、通知の「停止」または設定のトグルから停止できます。</string>
+    <string name="crowd_consent_granted">Crowd への同意を確認しました</string>
+    <string name="crowd_loading">設定を読み込み中…</string>
+    <string name="crowd_load_error">設定ページを読み込めませんでした</string>
+    <string name="crowd_http_error">設定ページを読み込めませんでした（HTTP %1$d）</string>
+    <string name="crowd_open_browser">ブラウザで開く</string>
+    <string name="crowd_close">閉じる</string>
+    <string name="crowd_notification_title">Flaxia Crowd を実行中</string>
+    <string name="crowd_notification_text">計算ノードとして参加しています</string>
+    <string name="crowd_stop">停止</string>
+    <string name="crowd_channel_name">Flaxia Crowd</string>
+</resources>

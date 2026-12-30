@@ -2,6 +2,7 @@ package io.github.mikan256.flaxiapulse.ui.search
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,16 +11,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -31,11 +35,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -69,7 +71,11 @@ import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.EmptyState
 import io.github.mikan256.flaxiapulse.ui.components.EndOfListText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
+import io.github.mikan256.flaxiapulse.ui.components.PillTabRow
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
 import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.components.UserIdentityRow
@@ -110,14 +116,22 @@ fun SearchScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.search_title)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.search_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 },
@@ -137,19 +151,21 @@ fun SearchScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
                     value = uiState.query,
                     onValueChange = viewModel::onQueryChange,
                     modifier = Modifier.weight(1f),
+                    shape = FlaxiaPillShape,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.search_placeholder)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     },
                     trailingIcon = {
@@ -158,6 +174,7 @@ fun SearchScreen(
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = stringResource(R.string.search_clear),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -176,25 +193,18 @@ fun SearchScreen(
                         viewModel.search()
                         keyboardController?.hide()
                     },
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier.height(52.dp),
                 ) {
                     Text(stringResource(R.string.search_action))
                 }
             }
-            PrimaryTabRow(
-                selectedTabIndex = uiState.selectedTab.ordinal,
-                containerColor = MaterialTheme.colorScheme.background,
-                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-            ) {
-                SearchTab.entries.forEach { tab ->
-                    Tab(
-                        selected = uiState.selectedTab == tab,
-                        onClick = { viewModel.selectTab(tab) },
-                        text = { Text(stringResource(tab.labelRes())) },
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            PillTabRow(
+                labels = SearchTab.entries.map { stringResource(it.labelRes()) },
+                selectedIndex = uiState.selectedTab.ordinal,
+                onSelect = { index -> viewModel.selectTab(SearchTab.entries[index]) },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -258,27 +268,34 @@ fun SearchScreen(
     if (editId != null) {
         AlertDialog(
             onDismissRequest = { editingPostId = null },
-            title = { Text(stringResource(R.string.search_edit_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.search_edit_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
             text = {
                 Column {
                     OutlinedTextField(
                         value = editingText,
                         onValueChange = { editingText = it },
                         modifier = Modifier.fillMaxWidth(),
+                        shape = FlaxiaInputShape,
                         isError = editingText.length > PostText.MAX_LENGTH,
                         maxLines = 6,
                     )
-                    Spacer(Modifier.size(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     CounterText(count = editingText.length, max = PostText.MAX_LENGTH)
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         editingPostId = null
                         viewModel.updatePost(editId, editingText)
                     },
                     enabled = PostText.isValid(editingText),
+                    shape = FlaxiaPillShape,
                 ) {
                     Text(stringResource(R.string.search_save))
                 }
@@ -288,6 +305,8 @@ fun SearchScreen(
                     Text(stringResource(R.string.search_cancel))
                 }
             },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
         )
     }
 
@@ -295,7 +314,12 @@ fun SearchScreen(
     if (deleteId != null) {
         AlertDialog(
             onDismissRequest = { deletingPostId = null },
-            title = { Text(stringResource(R.string.search_delete_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.search_delete_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
             text = { Text(stringResource(R.string.search_delete_message)) },
             confirmButton = {
                 TextButton(
@@ -315,6 +339,8 @@ fun SearchScreen(
                     Text(stringResource(R.string.search_cancel))
                 }
             },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
         )
     }
 }
@@ -331,10 +357,24 @@ private fun SearchHint(tab: SearchTab) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.search_hint),
                 style = MaterialTheme.typography.bodyMedium,
@@ -342,7 +382,7 @@ private fun SearchHint(tab: SearchTab) {
                 textAlign = TextAlign.Center,
             )
             if (tab == SearchTab.TAGS) {
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.search_tag_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -421,7 +461,7 @@ private fun UserRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             UserAvatar(
@@ -430,7 +470,7 @@ private fun UserRow(
                 displayName = user.displayName,
                 size = 44.dp,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 UserIdentityRow(
                     displayName = user.displayName,
@@ -461,6 +501,12 @@ private fun UserRow(
                     )
                 }
             }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
@@ -502,10 +548,10 @@ private fun TagPostsTab(
         item(key = "tag_header") {
             Text(
                 text = stringResource(R.string.search_tag_header, tag),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
         if (uiState.tagPosts.isEmpty()) {
@@ -554,12 +600,13 @@ private fun TagPostsTab(
                             .size(24.dp)
                             .semantics { contentDescription = loadingDescription },
                         strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
         } else if (uiState.tagNextCursor == null && uiState.tagPosts.isNotEmpty()) {
             item(key = "tag_end") {
-                EndOfListText(modifier = Modifier.fillMaxWidth())
+                EndOfListText()
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,11 +27,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -47,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mikan256.flaxiapulse.R
@@ -57,9 +57,13 @@ import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.EmptyState
 import io.github.mikan256.flaxiapulse.ui.components.EndOfListText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
 import io.github.mikan256.flaxiapulse.ui.components.InlineError
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.LoginPrompt
+import io.github.mikan256.flaxiapulse.ui.components.PillTabRow
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
@@ -88,14 +92,22 @@ fun SavedScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.saved_title)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.saved_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 },
@@ -105,6 +117,7 @@ fun SavedScreen(
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = stringResource(R.string.action_refresh),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -129,31 +142,15 @@ fun SavedScreen(
                     onLogin = onOpenAccount,
                 )
                 else -> Column(modifier = Modifier.fillMaxSize()) {
-                    PrimaryTabRow(
-                        selectedTabIndex = uiState.selectedTab.ordinal,
-                        containerColor = MaterialTheme.colorScheme.background,
-                        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-                    ) {
-                        SavedTab.entries.forEach { tab ->
-                            Tab(
-                                selected = uiState.selectedTab == tab,
-                                onClick = { viewModel.selectTab(tab) },
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            if (tab == SavedTab.BOOKMARKS) {
-                                                R.string.saved_tab_bookmarks
-                                            } else {
-                                                R.string.saved_tab_fresh
-                                            },
-                                        ),
-                                    )
-                                },
-                                selectedContentColor = MaterialTheme.colorScheme.primary,
-                                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    PillTabRow(
+                        labels = listOf(
+                            stringResource(R.string.saved_tab_bookmarks),
+                            stringResource(R.string.saved_tab_fresh),
+                        ),
+                        selectedIndex = uiState.selectedTab.ordinal,
+                        onSelect = { index -> viewModel.selectTab(SavedTab.entries[index]) },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -188,7 +185,12 @@ fun SavedScreen(
     deletingPost?.let { post ->
         AlertDialog(
             onDismissRequest = { deletingPost = null },
-            title = { Text(stringResource(R.string.saved_delete_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.saved_delete_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
             text = { Text(stringResource(R.string.saved_delete_message)) },
             confirmButton = {
                 TextButton(
@@ -208,6 +210,8 @@ fun SavedScreen(
                     Text(stringResource(R.string.saved_cancel))
                 }
             },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
         )
     }
 }
@@ -325,6 +329,7 @@ private fun SavedContent(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(24.dp),
                                     strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -344,7 +349,7 @@ private fun SavedContent(
                         }
                     } else if (uiState.endReached && uiState.posts.isNotEmpty()) {
                         item(key = "end") {
-                            EndOfListText(modifier = Modifier.fillMaxWidth())
+                            EndOfListText()
                         }
                     }
                 }
@@ -362,7 +367,12 @@ private fun EditPostDialog(
     var text by remember(post.id) { mutableStateOf(post.text) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.saved_edit_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.saved_edit_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
         text = {
             Column {
                 OutlinedTextField(
@@ -371,10 +381,11 @@ private fun EditPostDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 120.dp),
+                    shape = FlaxiaInputShape,
                     isError = text.length > PostText.MAX_LENGTH,
                     maxLines = 8,
                 )
-                Spacer(Modifier.size(4.dp))
+                Spacer(Modifier.height(6.dp))
                 CounterText(count = text.length, max = PostText.MAX_LENGTH)
             }
         },
@@ -382,6 +393,7 @@ private fun EditPostDialog(
             Button(
                 onClick = { onSave(text) },
                 enabled = PostText.isValid(text),
+                shape = FlaxiaPillShape,
             ) {
                 Text(stringResource(R.string.saved_save))
             }
@@ -391,5 +403,7 @@ private fun EditPostDialog(
                 Text(stringResource(R.string.saved_cancel))
             }
         },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
     )
 }

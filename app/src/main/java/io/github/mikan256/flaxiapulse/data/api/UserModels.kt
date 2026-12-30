@@ -27,12 +27,28 @@ data class User(
     @SerialName("created_at") val createdAt: String? = null,
     val frozen: Boolean? = null,
     @SerialName("frozen_reason") val frozenReason: String? = null,
+    val language: String? = null,
+    @SerialName("ng_words") val ngWords: List<String>? = null,
 )
 
 @Serializable
 data class UpdateProfileRequest(
     @SerialName("display_name") val displayName: String,
     val bio: String = "",
+)
+
+data class ProfileUpdateRequest(
+    val displayName: String,
+    val bio: String,
+    val nameColor: String? = null,
+    val equippedTitleId: String? = null,
+    val removeHeader: Boolean = false,
+)
+
+data class UploadableFile(
+    val bytes: ByteArray,
+    val filename: String,
+    val contentType: String,
 )
 
 @Serializable
@@ -51,4 +67,28 @@ data class FollowResponse(
     val following: Boolean = false,
     @SerialName("followers_count") val followersCount: Int = 0,
     @SerialName("following_count") val followingCount: Int = 0,
+)
+
+@Serializable
+data class Title(
+    val id: String = "",
+    val icon: String? = null,
+    val name: String = "",
+    @SerialName("name_ja") val nameJa: String? = null,
+    val description: String = "",
+    @SerialName("description_ja") val descriptionJa: String? = null,
+    @SerialName("sort_order") val sortOrder: Int? = null,
+    @SerialName("awarded_at") val awardedAt: String? = null,
+    val equipped: Boolean = false,
+)
+
+@Serializable
+data class MyTitlesResponse(
+    val titles: List<Title> = emptyList(),
+    @SerialName("equipped_title_id") val equippedTitleId: String? = null,
+)
+
+@Serializable
+data class EquippedTitleResponse(
+    @SerialName("equipped_title_id") val equippedTitleId: String? = null,
 )

@@ -37,6 +37,14 @@ object MediaUrls {
     fun thumbnailUrl(thumbnailKey: String?): String? =
         thumbnailKey?.takeIf { it.isNotBlank() }?.let { "$BASE_URL/api/images/$it" }
 
+    fun resolveUrl(pathOrUrl: String?): String? {
+        val value = pathOrUrl?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        if (value.startsWith("http://") || value.startsWith("https://")) return value
+        if (value.startsWith("//")) return "https:$value"
+        return if (value.startsWith("/")) "$BASE_URL$value" else "$BASE_URL/$value"
+    }
+
     fun attachmentLabel(kind: String): String = when (kind.lowercase()) {
         "audio" -> "音声"
         "video" -> "動画"

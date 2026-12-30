@@ -20,14 +20,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -53,17 +59,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.Attachment
 import io.github.mikan256.flaxiapulse.data.api.Poll
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.ReactionSummary
+import io.github.mikan256.flaxiapulse.data.api.Stamp
+import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveDark
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveLight
+import io.github.mikan256.flaxiapulse.util.LinkText
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.TimeFormat
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 
 private val PresetReactions = listOf(
     "👍", "❤️", "😂", "🎉", "🔥", "👀", "😮", "😢",
@@ -106,6 +118,16 @@ fun PostCard(
     val playGame = onPlayGame
     val isGame = playGame != null &&
         (post.payloadKey?.isNotBlank() == true || post.swfKey?.isNotBlank() == true)
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as FlaxiaPulseApp).container
+    }
+    val authState by container.authRepository.authState.collectAsStateWithLifecycle()
+    val myUsername = (authState as? AuthState.LoggedIn)?.user?.username
+    val isOwnPost = myUsername != null && post.username.equals(myUsername, ignoreCase = true)
+    val canReport = myUsername != null && !isOwnPost
+    val previewUrl = remember(post.text) { LinkText.extractFirstUrl(post.text) }
+    var showReportDialog by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier
@@ -116,7 +138,7 @@ fun PostCard(
         Column(
             modifier = Modifier.padding(
                 horizontal = 16.dp,
-                vertical = if (compact) 10.dp else 12.dp,
+                vertical = if (compact) 12.dp else 14.dp,
             ),
         ) {
             Row(verticalAlignment = Alignment.Top) {
@@ -131,7 +153,7 @@ fun PostCard(
                         null
                     },
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -152,6 +174,7 @@ fun PostCard(
                         titleNameJa = post.titleNameJa,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "@${post.username} · ${TimeFormat.relative(post.createdAt)}",
                         style = MaterialTheme.typography.labelSmall,
@@ -160,13 +183,21 @@ fun PostCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (onEdit != null || onDelete != null) {
-                    PostOverflowMenu(onEdit = onEdit, onDelete = onDelete)
+                if (onEdit != null || onDelete != null || canReport) {
+                    PostOverflowMenu(
+                        onEdit = onEdit,
+                        onDelete = onDelete,
+                        onReport = if (canReport) {
+                            { showReportDialog = true }
+                        } else {
+                            null
+                        },
+                    )
                 }
             }
 
             if (post.text.isNotBlank()) {
-                Spacer(Modifier.size(6.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
                 Text(
                     text = hashtagAnnotatedString(post.text),
                     style = MaterialTheme.typography.bodyMedium,
@@ -175,10 +206,10 @@ fun PostCard(
             }
 
             if (imageAttachments.isNotEmpty()) {
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(12.dp))
                 AttachmentImages(imageAttachments)
             } else if (legacyGifUrl != null) {
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(12.dp))
                 AsyncImage(
                     model = legacyGifUrl,
                     contentDescription = stringResource(R.string.content_image),
@@ -186,14 +217,14 @@ fun PostCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .clip(FlaxiaInputShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
                 )
             }
 
             if (isGame) {
                 if (thumbnailUrl != null && imageAttachments.isEmpty() && legacyGifUrl == null) {
-                    Spacer(Modifier.size(8.dp))
+                    Spacer(Modifier.height(12.dp))
                     AsyncImage(
                         model = thumbnailUrl,
                         contentDescription = stringResource(R.string.content_game_thumbnail),
@@ -201,23 +232,23 @@ fun PostCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                            .clip(FlaxiaInputShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
                     )
                 }
-                Spacer(Modifier.size(8.dp))
-                FilledTonalButton(
+                Spacer(Modifier.height(10.dp))
+                Button(
                     onClick = playGame,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    shape = FlaxiaPillShape,
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 44.dp),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_arcade),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.game_play))
@@ -225,10 +256,10 @@ fun PostCard(
             }
 
             if (otherAttachments.isNotEmpty()) {
-                Spacer(Modifier.size(6.dp))
+                Spacer(Modifier.height(10.dp))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     for (attachment in otherAttachments.take(3)) {
                         val label = MediaUrls.attachmentLabel(attachment.kind)
@@ -236,11 +267,12 @@ fun PostCard(
                         if (attachmentClick != null) {
                             Surface(
                                 onClick = { attachmentClick(attachment) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = FlaxiaPillShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
@@ -249,7 +281,7 @@ fun PostCard(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(14.dp),
                                     )
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelSmall,
@@ -259,14 +291,15 @@ fun PostCard(
                             }
                         } else {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = FlaxiaPillShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
                         }
@@ -274,8 +307,13 @@ fun PostCard(
                 }
             }
 
+            PostLinkPreview(
+                url = previewUrl,
+                enabled = !compact && myUsername != null,
+            )
+
             post.poll?.let { poll ->
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(12.dp))
                 PollCard(poll = poll, onPollVote = onPollVote)
             }
 
@@ -285,14 +323,16 @@ fun PostCard(
             )
 
             post.quotedPost?.let { quoted ->
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(12.dp))
                 QuotedPostCard(quoted)
             }
 
-            Spacer(Modifier.size(4.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -328,12 +368,19 @@ fun PostCard(
             }
         }
     }
+    if (showReportDialog && canReport) {
+        ReportPostDialog(
+            postId = post.id,
+            onDismiss = { showReportDialog = false },
+        )
+    }
 }
 
 @Composable
 private fun PostOverflowMenu(
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
+    onReport: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -344,7 +391,12 @@ private fun PostOverflowMenu(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = FlaxiaCardShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
             if (onEdit != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.action_edit)) },
@@ -368,6 +420,15 @@ private fun PostOverflowMenu(
                     },
                 )
             }
+            if (onReport != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.report_action)) },
+                    onClick = {
+                        expanded = false
+                        onReport()
+                    },
+                )
+            }
         }
     }
 }
@@ -385,21 +446,21 @@ private fun PollCard(
     val voteHandler = onPollVote
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = FlaxiaInputShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             if (poll.question.isNotBlank()) {
                 Text(
                     text = poll.question,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
             if (imageUrl != null) {
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(10.dp))
                 AsyncImage(
                     model = imageUrl,
                     contentDescription = stringResource(R.string.content_image),
@@ -408,13 +469,13 @@ private fun PollCard(
                         .fillMaxWidth()
                         .heightIn(max = 180.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
                 )
             }
             if (poll.options.isNotEmpty()) {
-                Spacer(Modifier.size(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Spacer(Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (option in poll.options) {
                         val selected = poll.userVote == option.id
                         val fraction = if (totalVotes > 0) {
@@ -428,7 +489,7 @@ private fun PollCard(
                             0
                         }
                         val optionDescription = stringResource(R.string.content_poll_option, option.label)
-                        val optionShape = RoundedCornerShape(10.dp)
+                        val optionShape = RoundedCornerShape(12.dp)
                         val optionColor = if (selected) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
@@ -439,7 +500,7 @@ private fun PollCard(
                             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         )
                         val optionContent: @Composable () -> Unit = {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = option.label,
@@ -457,24 +518,28 @@ private fun PollCard(
                                         Text(
                                             text = stringResource(R.string.poll_option_votes, percent, option.votesCount),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                         )
                                     }
                                 }
                                 if (showResults) {
-                                    Spacer(Modifier.size(4.dp))
+                                    Spacer(Modifier.height(6.dp))
                                     LinearProgressIndicator(
                                         progress = { fraction },
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp)),
+                                            .height(5.dp)
+                                            .clip(FlaxiaPillShape),
                                         color = if (selected) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                                         },
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     )
                                 }
                             }
@@ -504,7 +569,7 @@ private fun PollCard(
                     }
                 }
             }
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -526,7 +591,7 @@ private fun PollCard(
                 }
             }
             if (canVote && poll.userVote != null && !poll.expired) {
-                Spacer(Modifier.size(4.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.poll_change_hint),
                     style = MaterialTheme.typography.labelSmall,
@@ -544,7 +609,7 @@ private fun PollBadgeText(
 ) {
     if (highlighted) {
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = FlaxiaPillShape,
             color = MaterialTheme.colorScheme.primaryContainer,
         ) {
             Text(
@@ -552,7 +617,7 @@ private fun PollBadgeText(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
             )
         }
     } else {
@@ -573,10 +638,36 @@ private fun ReactionSection(
 ) {
     if (reactions.isEmpty() && onReactionToggle == null) return
     var showPicker by remember { mutableStateOf(false) }
-    Spacer(Modifier.size(8.dp))
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as FlaxiaPulseApp).container
+    }
+    var stamps by remember { mutableStateOf<List<Stamp>?>(null) }
+    var stampsFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(showPicker) {
+        if (!showPicker) return@LaunchedEffect
+        val cached = StampCache.get()
+        if (cached != null) {
+            stamps = cached
+            stampsFailed = false
+            return@LaunchedEffect
+        }
+        stamps = null
+        stampsFailed = false
+        try {
+            val fetched = container.extrasRepository.getAllStamps().stamps
+            StampCache.put(fetched)
+            stamps = fetched
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            stampsFailed = true
+        }
+    }
+    Spacer(Modifier.height(10.dp))
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (reaction in reactions) {
             ReactionChip(reaction = reaction, onReactionToggle = onReactionToggle)
@@ -584,19 +675,19 @@ private fun ReactionSection(
         if (onReactionToggle != null) {
             Surface(
                 onClick = { showPicker = true },
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Row(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = stringResource(R.string.reaction_picker_title),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -606,30 +697,51 @@ private fun ReactionSection(
     if (showPicker && onReactionToggle != null) {
         AlertDialog(
             onDismissRequest = { showPicker = false },
-            title = { Text(stringResource(R.string.reaction_picker_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.reaction_picker_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
             text = {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    for (emoji in PresetReactions) {
-                        Surface(
-                            onClick = {
-                                showPicker = false
-                                onReactionToggle(emoji)
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = emoji,
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (emoji in PresetReactions) {
+                            Surface(
+                                onClick = {
+                                    showPicker = false
+                                    onReactionToggle(emoji)
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = emoji,
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                }
                             }
                         }
                     }
+                    StampPickerContent(
+                        stamps = stamps,
+                        failed = stampsFailed,
+                        onPick = { stamp ->
+                            showPicker = false
+                            onReactionToggle(stampReactionKey(stamp.name))
+                        },
+                    )
                 }
             },
             confirmButton = {},
@@ -638,6 +750,8 @@ private fun ReactionSection(
                     Text(stringResource(R.string.action_close))
                 }
             },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
         )
     }
 }
@@ -651,26 +765,35 @@ private fun ReactionChip(
     val containerColor = if (active) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceVariant
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
     val contentColor = if (active) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null
+    val border = BorderStroke(
+        1.dp,
+        if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+    )
+    val defaultReactionDescription = stringResource(R.string.content_reaction)
+    val reactionDescription = reaction.emoji.ifBlank { defaultReactionDescription }
     val chipContent: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val stampUrl = reaction.stampUrl
-            if (!stampUrl.isNullOrBlank()) {
+            val stampUrl = remember(reaction.stampUrl) {
+                MediaUrls.resolveUrl(reaction.stampUrl)?.takeIf { isHttpUrl(it) }
+            }
+            if (stampUrl != null) {
                 AsyncImage(
                     model = stampUrl,
-                    contentDescription = stringResource(R.string.content_reaction),
+                    contentDescription = reactionDescription,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(5.dp)),
                 )
             } else {
                 Text(
@@ -678,7 +801,7 @@ private fun ReactionChip(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = reaction.count.toString(),
                 style = MaterialTheme.typography.labelMedium,
@@ -689,14 +812,14 @@ private fun ReactionChip(
     if (onReactionToggle != null) {
         Surface(
             onClick = { onReactionToggle(reaction.emoji) },
-            shape = RoundedCornerShape(50),
+            shape = FlaxiaPillShape,
             color = containerColor,
             border = border,
             content = chipContent,
         )
     } else {
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = FlaxiaPillShape,
             color = containerColor,
             border = border,
             content = chipContent,
@@ -715,8 +838,8 @@ private fun AttachmentImages(attachments: List<Attachment>) {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .clip(FlaxiaInputShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer),
         )
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -735,8 +858,8 @@ private fun AttachmentImages(attachments: List<Attachment>) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer),
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -763,29 +886,29 @@ private fun QuotedPostCard(post: Post) {
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = FlaxiaInputShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 UserAvatar(
                     avatarKey = post.avatarKey,
                     username = post.username,
                     displayName = post.displayName,
-                    size = 20.dp,
+                    size = 22.dp,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = post.displayName?.takeIf { it.isNotBlank() } ?: post.username,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "@${post.username}",
                     style = MaterialTheme.typography.labelSmall,
@@ -795,7 +918,7 @@ private fun QuotedPostCard(post: Post) {
                 )
             }
             if (post.text.isNotBlank()) {
-                Spacer(Modifier.size(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = hashtagAnnotatedString(post.text),
                     style = MaterialTheme.typography.bodyMedium,
@@ -805,7 +928,7 @@ private fun QuotedPostCard(post: Post) {
                 )
             }
             if (imageUrl != null) {
-                Spacer(Modifier.size(6.dp))
+                Spacer(Modifier.height(8.dp))
                 AsyncImage(
                     model = imageUrl,
                     contentDescription = stringResource(R.string.content_image),
@@ -814,8 +937,8 @@ private fun QuotedPostCard(post: Post) {
                         .fillMaxWidth()
                         .heightIn(max = 180.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
                 )
             }
         }
@@ -839,7 +962,7 @@ private fun PostAction(
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(FlaxiaPillShape)
             .clickable(onClick = onClick)
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .padding(horizontal = 8.dp),
@@ -852,7 +975,7 @@ private fun PostAction(
             tint = tint,
             modifier = Modifier.size(18.dp),
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             text = count.toString(),
             style = MaterialTheme.typography.labelMedium,

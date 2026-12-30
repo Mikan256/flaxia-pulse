@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scheduled_title">予約投稿</string>
+    <string name="scheduled_empty">予約投稿はありません</string>
+    <string name="scheduled_empty_support">投稿作成時に日時を指定すると、ここから確認・公開できます</string>
+    <string name="scheduled_login_required">予約投稿を管理するにはログインしてください</string>
+    <string name="scheduled_publish_now">今すぐ公開</string>
+    <string name="scheduled_delete">削除</string>
+    <string name="scheduled_delete_title">予約投稿を削除しますか？</string>
+    <string name="scheduled_delete_message">この操作は取り消せません。</string>
+    <string name="scheduled_delete_confirm">削除</string>
+    <string name="scheduled_cancel">キャンセル</string>
+    <string name="scheduled_status">予約中</string>
+    <string name="scheduled_time_label">公開予定: %1$s</string>
+    <string name="scheduled_published">予約投稿を公開しました</string>
+    <string name="scheduled_deleted">予約投稿を削除しました</string>
+    <string name="scheduled_error_login_required">操作するにはログインが必要です</string>
+    <string name="scheduled_error_not_found">予約投稿が見つかりませんでした</string>
+    <string name="scheduled_error_conflict">この投稿はすでに公開されています</string>
+    <string name="scheduled_error_generic">予約投稿を操作できませんでした</string>
+</resources>

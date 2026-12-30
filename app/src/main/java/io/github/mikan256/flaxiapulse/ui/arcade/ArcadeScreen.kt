@@ -1,27 +1,35 @@
 package io.github.mikan256.flaxiapulse.ui.arcade
 
-import androidx.compose.foundation.BorderStroke
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -29,21 +37,28 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,9 +67,15 @@ import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.ArcadeGame
 import io.github.mikan256.flaxiapulse.ui.components.EmptyState
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
+import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveDark
 import io.github.mikan256.flaxiapulse.util.MediaUrls
+import io.github.mikan256.flaxiapulse.util.TimeFormat
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+private const val ARCADE_WEB_BASE_URL = "https://flaxia.app/arcade/"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,16 +87,42 @@ fun ArcadeScreen(
     bottomBar: @Composable () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.message) {
+        val message = uiState.message ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.consumeMessage()
+    }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.arcade_title)) },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arcade),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.arcade_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                },
                 actions = {
                     IconButton(onClick = viewModel::refresh) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = stringResource(R.string.arcade_refresh),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },
@@ -85,6 +132,7 @@ fun ArcadeScreen(
                 ),
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = bottomBar,
     ) { padding ->
         Box(
@@ -106,100 +154,413 @@ fun ArcadeScreen(
                     EmptyState(stringResource(R.string.arcade_empty))
                 }
                 else -> {
-                    val gridState = rememberLazyGridState()
-                    val shouldLoadMore by remember(
-                        uiState.hasMore,
-                        uiState.isLoadingMore,
-                        uiState.games.size,
-                        uiState.nextOffset,
-                        uiState.nextToken,
-                    ) {
-                        derivedStateOf {
-                            val info = gridState.layoutInfo
-                            val total = info.totalItemsCount
-                            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                            uiState.hasMore &&
-                                !uiState.isLoadingMore &&
-                                uiState.games.isNotEmpty() &&
-                                total > 0 &&
-                                lastVisible >= uiState.games.size - 4
-                        }
+                    ArcadeFeed(
+                        viewModel = viewModel,
+                        uiState = uiState,
+                        onOpenGame = onOpenGame,
+                        onOpenThread = onOpenThread,
+                        onOpenProfile = onOpenProfile,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ArcadeFeed(
+    viewModel: ArcadeViewModel,
+    uiState: ArcadeUiState,
+    onOpenGame: (String) -> Unit,
+    onOpenThread: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+) {
+    val games = uiState.games
+    val pagerState = rememberPagerState(pageCount = { games.size })
+    val firstGameId = games.firstOrNull()?.let { effectiveGameId(it) }.orEmpty()
+
+    LaunchedEffect(firstGameId, uiState.isRecommended, uiState.isRefreshing) {
+        if (!uiState.isRefreshing && games.isNotEmpty() && pagerState.currentPage != 0) {
+            pagerState.scrollToPage(0)
+        }
+    }
+
+    LaunchedEffect(pagerState, games.size, uiState.hasMore, uiState.isLoadingMore, uiState.error) {
+        if (!uiState.hasMore || uiState.isLoadingMore || uiState.error != null) {
+            return@LaunchedEffect
+        }
+        val threshold = (games.size - 3).coerceAtLeast(0)
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                if (page >= threshold) {
+                    viewModel.loadMore()
+                }
+            }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (uiState.isRefreshing) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+        }
+
+        VerticalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1,
+            key = { index ->
+                games.getOrNull(index)?.let { effectiveGameId(it) }.orEmpty().ifBlank { "arcade_page_$index" }
+            },
+        ) { page ->
+            val game = games.getOrNull(page) ?: return@VerticalPager
+            val effectiveId = effectiveGameId(game)
+            ArcadeGamePage(
+                game = game,
+                showSwipeHint = page == 0 && games.size > 1,
+                onPlay = {
+                    if (effectiveId.isNotBlank()) onOpenGame(effectiveId)
+                },
+                onOpenThread = {
+                    if (effectiveId.isNotBlank()) onOpenThread(effectiveId)
+                },
+                onOpenProfile = {
+                    if (game.username.isNotBlank()) onOpenProfile(game.username)
+                },
+                onToggleFresh = { viewModel.toggleFresh(game) },
+                onToggleBookmark = { viewModel.toggleBookmark(game) },
+            )
+        }
+
+        if (uiState.isLoadingMore) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp),
+                shape = FlaxiaPillShape,
+                color = Color.Black.copy(alpha = 0.45f),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White,
+                )
+            }
+        }
+
+        if (!uiState.hasMore && games.isNotEmpty() && pagerState.currentPage == games.lastIndex) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp),
+                shape = FlaxiaPillShape,
+                color = Color.Black.copy(alpha = 0.45f),
+                contentColor = Color.White,
+            ) {
+                Text(
+                    text = stringResource(R.string.arcade_end),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArcadeGamePage(
+    game: ArcadeGame,
+    showSwipeHint: Boolean,
+    onPlay: () -> Unit,
+    onOpenThread: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onToggleFresh: () -> Unit,
+    onToggleBookmark: () -> Unit,
+) {
+    val context = LocalContext.current
+    val effectiveId = effectiveGameId(game)
+    val canOpen = effectiveId.isNotBlank()
+    val thumbnailUrl = remember(game.thumbnailKey) { MediaUrls.thumbnailUrl(game.thumbnailKey) }
+    val tapToPlayLabel = stringResource(R.string.arcade_tap_to_play)
+    val playLabel = stringResource(R.string.arcade_play)
+    val shareLabel = stringResource(R.string.arcade_share)
+    val shareFailedMessage = stringResource(R.string.arcade_share_open_failed)
+    val freshContentDescription = stringResource(R.string.arcade_content_fresh)
+    val bookmarkContentDescription = stringResource(R.string.arcade_content_bookmark)
+    val commentsContentDescription = stringResource(R.string.arcade_comments)
+    val swipeHint = stringResource(R.string.arcade_swipe_hint)
+    val gameTitleFallback = stringResource(R.string.arcade_game_title)
+    val backgroundInteraction = remember { MutableInteractionSource() }
+    val createdAtLabel = remember(game.createdAt) {
+        if (game.createdAt.isBlank()) "" else TimeFormat.relative(game.createdAt)
+    }
+    val typeLabel = game.type?.trim()?.takeIf { it.isNotEmpty() }?.uppercase()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable(
+                    interactionSource = backgroundInteraction,
+                    indication = null,
+                    enabled = canOpen,
+                    onClickLabel = tapToPlayLabel,
+                    role = Role.Button,
+                    onClick = onPlay,
+                ),
+        ) {
+            if (thumbnailUrl != null) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = stringResource(R.string.content_game_thumbnail),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    MaterialTheme.colorScheme.surfaceContainerLowest,
+                                ),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arcade),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+                        modifier = Modifier.size(120.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Black.copy(alpha = 0.18f),
+                                0.35f to Color.Black.copy(alpha = 0.10f),
+                                0.60f to Color.Black.copy(alpha = 0.45f),
+                                1f to Color.Black.copy(alpha = 0.92f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+
+        Column(
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            ArcadeActionButton(
+                label = game.freshCount.toString(),
+                onClick = onToggleFresh,
+                enabled = canOpen,
+                icon = {
+                    Icon(
+                        painter = painterResource(
+                            if (game.isFreshed) R.drawable.ic_favorite_filled else R.drawable.ic_favorite,
+                        ),
+                        contentDescription = freshContentDescription,
+                        tint = if (game.isFreshed) FreshActiveDark else Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+            )
+            ArcadeActionButton(
+                label = game.replyCount.toString(),
+                onClick = onOpenThread,
+                enabled = canOpen,
+                icon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_reply),
+                        contentDescription = commentsContentDescription,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+            )
+            ArcadeActionButton(
+                label = game.bookmarkCount.toString(),
+                onClick = onToggleBookmark,
+                enabled = canOpen,
+                icon = {
+                    Icon(
+                        painter = painterResource(
+                            if (game.isBookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark,
+                        ),
+                        contentDescription = bookmarkContentDescription,
+                        tint = if (game.isBookmarked) Color(0xFF4ADE80) else Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+            )
+            ArcadeActionButton(
+                label = shareLabel,
+                onClick = {
+                    if (canOpen && !openArcadeInBrowser(context, effectiveId)) {
+                        Toast.makeText(context, shareFailedMessage, Toast.LENGTH_SHORT).show()
                     }
-                    LaunchedEffect(
-                        shouldLoadMore,
-                        uiState.games.size,
-                        uiState.nextOffset,
-                        uiState.nextToken,
-                    ) {
-                        if (shouldLoadMore) {
-                            viewModel.loadMore()
-                        }
-                    }
-                    if (uiState.isRefreshing) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.TopCenter),
+                },
+                enabled = canOpen,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = shareLabel,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                },
+            )
+        }
+
+        Button(
+            onClick = onPlay,
+            enabled = canOpen,
+            shape = FlaxiaPillShape,
+            modifier = Modifier.align(Alignment.Center),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.Black.copy(alpha = 0.45f),
+                contentColor = Color.White,
+                disabledContainerColor = Color.Black.copy(alpha = 0.25f),
+                disabledContentColor = Color.White.copy(alpha = 0.6f),
+            ),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 13.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = playLabel,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 84.dp, bottom = 20.dp),
+        ) {
+            if (showSwipeHint) {
+                Row(
+                    modifier = Modifier.padding(bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = swipeHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                    )
+                }
+            }
+            Text(
+                text = game.title.takeIf { it.isNotBlank() } ?: gameTitleFallback,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .clip(FlaxiaPillShape)
+                    .clickable(
+                        enabled = game.username.isNotBlank(),
+                        role = Role.Button,
+                        onClick = onOpenProfile,
+                    )
+                    .padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                UserAvatar(
+                    avatarKey = game.avatarKey,
+                    username = game.username,
+                    displayName = game.displayName,
+                    size = 32.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+                val displayName = game.displayName?.takeIf { it.isNotBlank() }
+                val primaryName = displayName ?: game.username
+                val secondaryName = if (displayName != null && game.username.isNotBlank()) {
+                    "@${game.username}"
+                } else {
+                    null
+                }
+                Column {
+                    if (primaryName.isNotBlank()) {
+                        Text(
+                            text = primaryName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        state = gridState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            count = uiState.games.size,
-                            key = { index ->
-                                val game = uiState.games[index]
-                                game.postId.ifBlank { game.id }.ifBlank { "game_$index" }
-                            },
-                        ) { index ->
-                            val game = uiState.games[index]
-                            val effectiveId = game.postId.ifBlank { game.id }
-                            GameCard(
-                                game = game,
-                                canOpen = effectiveId.isNotBlank(),
-                                onOpenGame = { if (effectiveId.isNotBlank()) onOpenGame(effectiveId) },
-                                onOpenThread = { if (effectiveId.isNotBlank()) onOpenThread(effectiveId) },
-                                onOpenProfile = { onOpenProfile(game.username) },
-                            )
-                        }
-                        item(
-                            key = "arcade_footer",
-                            span = { GridItemSpan(maxLineSpan) },
+                    if (secondaryName != null) {
+                        Text(
+                            text = secondaryName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (createdAtLabel.isNotBlank() || typeLabel != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (createdAtLabel.isNotBlank()) {
+                        Text(
+                            text = createdAtLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                    }
+                    if (typeLabel != null) {
+                        Surface(
+                            shape = FlaxiaPillShape,
+                            color = Color.Black.copy(alpha = 0.35f),
+                            contentColor = Color.White.copy(alpha = 0.88f),
                         ) {
-                            when {
-                                uiState.isLoadingMore -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(24.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    }
-                                }
-                                !uiState.hasMore -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.arcade_end),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+                            Text(
+                                text = typeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
                         }
                     }
                 }
@@ -209,117 +570,50 @@ fun ArcadeScreen(
 }
 
 @Composable
-private fun GameCard(
-    game: ArcadeGame,
-    canOpen: Boolean,
-    onOpenGame: () -> Unit,
-    onOpenThread: () -> Unit,
-    onOpenProfile: () -> Unit,
+private fun ArcadeActionButton(
+    label: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: @Composable () -> Unit,
 ) {
-    val thumbnailUrl = remember(game.thumbnailKey) {
-        MediaUrls.thumbnailUrl(game.thumbnailKey)
-    }
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = canOpen, onClick = onOpenGame),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 10f)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_arcade),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp),
-                )
-                if (thumbnailUrl != null) {
-                    AsyncImage(
-                        model = thumbnailUrl,
-                        contentDescription = stringResource(R.string.content_game_thumbnail),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = game.title.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.arcade_game_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.size(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = game.username.isNotBlank()) {
-                            onOpenProfile()
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    UserAvatar(
-                        avatarKey = game.avatarKey,
-                        username = game.username,
-                        displayName = game.displayName,
-                        size = 22.dp,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = game.displayName?.takeIf { it.isNotBlank() } ?: game.username,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.size(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_favorite),
-                        contentDescription = stringResource(R.string.action_fresh),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = game.freshCount.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Row(
-                        modifier = Modifier.clickable(enabled = canOpen, onClick = onOpenThread),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_reply),
-                            contentDescription = stringResource(R.string.arcade_comments),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        Text(
-                            text = game.replyCount.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.38f),
+            contentColor = Color.White,
+            modifier = Modifier.size(52.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                icon()
             }
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun effectiveGameId(game: ArcadeGame): String =
+    game.postId.ifBlank { game.id }
+
+private fun openArcadeInBrowser(context: Context, postId: String): Boolean {
+    val uri = Uri.parse("$ARCADE_WEB_BASE_URL${Uri.encode(postId)}")
+    return try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        true
+    } catch (_: Exception) {
+        false
     }
 }

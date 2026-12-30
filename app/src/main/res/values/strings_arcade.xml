@@ -9,4 +9,20 @@
     <string name="arcade_game_error">ゲームを読み込めませんでした</string>
     <string name="arcade_open_failed">ゲームを開けませんでした</string>
     <string name="arcade_end">これ以上ありません</string>
+    <string name="arcade_open_browser">ブラウザで開く</string>
+    <string name="arcade_loading_post">読み込み中…</string>
+    <string name="arcade_post_load_error">ゲーム情報を取得できませんでした</string>
+    <string name="arcade_http_error">ゲームを読み込めませんでした（HTTP %1$d）</string>
+
+    <string name="arcade_play">プレイ</string>
+    <string name="arcade_tap_to_play">タップしてプレイ</string>
+    <string name="arcade_swipe_hint">上下にスワイプして次のゲームへ</string>
+    <string name="arcade_share">共有</string>
+    <string name="arcade_share_open_failed">共有リンクを開けませんでした</string>
+    <string name="arcade_content_fresh">Fresh</string>
+    <string name="arcade_content_bookmark">ブックマーク</string>
+    <string name="arcade_multiplayer_title">マルチプレイ</string>
+    <string name="arcade_multiplayer_login_required">このゲームのマルチプレイを利用するには Flaxia にログインしてください。設定タブのアカウントからログインできます。</string>
+    <string name="arcade_multiplayer_close">閉じる</string>
+    <string name="arcade_multiplayer_web_banner">公式 Web のマルチプレイ画面</string>
 </resources>

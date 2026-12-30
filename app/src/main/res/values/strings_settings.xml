@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">設定</string>
+    <string name="settings_section_account">アカウント</string>
+    <string name="settings_section_appearance">表示</string>
+    <string name="settings_section_notifications">通知</string>
+    <string name="settings_section_app_info">アプリ情報</string>
+    <string name="settings_theme_title">テーマ</string>
+    <string name="settings_theme_description">アプリの配色を切り替えます</string>
+    <string name="settings_theme_system">システム</string>
+    <string name="settings_theme_light">ライト</string>
+    <string name="settings_theme_dark">ダーク</string>
+    <string name="settings_notifications_login_hint">ログイン中のみ通知を取得します</string>
+    <string name="settings_logout_confirm_title">ログアウトしますか？</string>
+    <string name="settings_logout_confirm_message">Flaxia のセッションを終了します。</string>
+    <string name="settings_version_format">v%1$s</string>
+    <string name="settings_license_label">ライセンス: AGPL-3.0</string>
+    <string name="settings_action_open_flaxia">Flaxia を開く</string>
+    <string name="settings_action_open_github">GitHub リポジトリ</string>
+    <string name="settings_scheduled_title">予約投稿</string>
+    <string name="settings_scheduled_desc">予約した投稿の確認・今すぐ公開・削除</string>
+</resources>

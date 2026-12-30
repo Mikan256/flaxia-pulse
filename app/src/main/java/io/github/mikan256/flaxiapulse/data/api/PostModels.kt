@@ -69,6 +69,7 @@ data class Post(
     @SerialName("root_id") val rootId: String? = null,
     val depth: Int = 0,
     val status: String? = null,
+    @SerialName("scheduled_at") val scheduledAt: String? = null,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("quoted_post_id") val quotedPostId: String? = null,
     @SerialName("quoted_post") val quotedPost: Post? = null,
@@ -183,9 +184,10 @@ data class AttachmentInput(
 
 @Serializable
 data class CommitPostRequest(
-    val postId: String,
+    val postId: String? = null,
     val text: String,
-    val attachments: List<AttachmentInput>,
+    val attachments: List<AttachmentInput>? = null,
+    @SerialName("scheduledAt") val scheduledAt: String? = null,
 )
 
 @Serializable
@@ -210,4 +212,9 @@ data class PrepareReplyResponse(
 data class SavedPostsPage(
     val posts: List<Post> = emptyList(),
     val nextCursor: String? = null,
+)
+
+@Serializable
+data class ScheduledPostsResponse(
+    val posts: List<Post> = emptyList(),
 )

@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -29,15 +29,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.mikan256.flaxiapulse.R
+import io.github.mikan256.flaxiapulse.data.auth.CookieStore
+import io.github.mikan256.flaxiapulse.data.preferences.AppPreferences
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.GameRepository
 import io.github.mikan256.flaxiapulse.data.repository.NotificationRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.data.repository.SearchRepository
 import io.github.mikan256.flaxiapulse.data.repository.UserRepository
-import io.github.mikan256.flaxiapulse.ui.account.AccountRoutes
-import io.github.mikan256.flaxiapulse.ui.account.AccountScreen
-import io.github.mikan256.flaxiapulse.ui.account.AccountViewModel
 import io.github.mikan256.flaxiapulse.ui.account.ProfileEditScreen
 import io.github.mikan256.flaxiapulse.ui.account.ProfileEditViewModel
 import io.github.mikan256.flaxiapulse.ui.arcade.ArcadeRoutes
@@ -53,9 +52,15 @@ import io.github.mikan256.flaxiapulse.ui.profile.ProfileViewModel
 import io.github.mikan256.flaxiapulse.ui.saved.SavedRoutes
 import io.github.mikan256.flaxiapulse.ui.saved.SavedScreen
 import io.github.mikan256.flaxiapulse.ui.saved.SavedViewModel
+import io.github.mikan256.flaxiapulse.ui.scheduled.ScheduledRoutes
+import io.github.mikan256.flaxiapulse.ui.scheduled.ScheduledScreen
+import io.github.mikan256.flaxiapulse.ui.scheduled.ScheduledViewModel
 import io.github.mikan256.flaxiapulse.ui.search.SearchRoutes
 import io.github.mikan256.flaxiapulse.ui.search.SearchScreen
 import io.github.mikan256.flaxiapulse.ui.search.SearchViewModel
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsRoutes
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsScreen
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsViewModel
 import io.github.mikan256.flaxiapulse.ui.thread.ThreadRoutes
 import io.github.mikan256.flaxiapulse.ui.thread.ThreadScreen
 import io.github.mikan256.flaxiapulse.ui.thread.ThreadViewModel
@@ -72,7 +77,10 @@ fun FlaxiaPulseRoot(
     notificationRepository: NotificationRepository,
     gameRepository: GameRepository,
     searchRepository: SearchRepository,
+    cookieStore: CookieStore,
+    appPreferences: AppPreferences,
     openNotificationsSignal: StateFlow<Int>,
+    openSettingsSignal: StateFlow<Int>,
 ) {
     LaunchedEffect(Unit) {
         authRepository.refreshSession()
@@ -87,6 +95,14 @@ fun FlaxiaPulseRoot(
             }
         }
     }
+    val openSettings by openSettingsSignal.collectAsStateWithLifecycle()
+    LaunchedEffect(openSettings) {
+        if (openSettings > 0) {
+            navController.navigate(SettingsRoutes.ROUTE) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     val openThread: (String) -> Unit = { postId ->
         navController.navigate(ThreadRoutes.route(postId))
@@ -97,8 +113,8 @@ fun FlaxiaPulseRoot(
     val openGame: (String) -> Unit = { postId ->
         navController.navigate(ArcadeRoutes.game(postId))
     }
-    val openAccount: () -> Unit = {
-        navController.navigate(AccountRoutes.ROUTE) {
+    val openSettingsRoute: () -> Unit = {
+        navController.navigate(SettingsRoutes.ROUTE) {
             launchSingleTop = true
         }
     }
@@ -124,15 +140,16 @@ fun FlaxiaPulseRoot(
                 viewModel = vm,
                 onOpenThread = openThread,
                 onOpenProfile = openProfile,
-                onOpenAccount = openAccount,
+                onOpenAccount = openSettingsRoute,
                 bottomBar = { AppBottomBar(currentRoute = TimelineRoutes.ROUTE, onSelect = navigateTopLevel) },
                 onOpenSearch = { navController.navigate(SearchRoutes.ROUTE) },
                 onOpenGame = openGame,
+                onOpenScheduled = { navController.navigate(ScheduledRoutes.ROUTE) },
             )
         }
         composable(ArcadeRoutes.ROUTE) {
             val vm: ArcadeViewModel = viewModel(
-                factory = ArcadeViewModel.factory(gameRepository),
+                factory = ArcadeViewModel.factory(gameRepository, postRepository, authRepository),
             )
             ArcadeScreen(
                 viewModel = vm,
@@ -149,30 +166,45 @@ fun FlaxiaPulseRoot(
             NotificationsScreen(
                 viewModel = vm,
                 onOpenThread = openThread,
-                onOpenAccount = openAccount,
+                onOpenAccount = openSettingsRoute,
                 bottomBar = {
                     AppBottomBar(currentRoute = NotificationsRoutes.ROUTE, onSelect = navigateTopLevel)
                 },
             )
         }
-        composable(AccountRoutes.ROUTE) {
-            val vm: AccountViewModel = viewModel(factory = AccountViewModel.factory(authRepository))
-            AccountScreen(
+        composable(SettingsRoutes.ROUTE) {
+            val vm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(authRepository, appPreferences),
+            )
+            SettingsScreen(
                 viewModel = vm,
+                authRepository = authRepository,
+                cookieStore = cookieStore,
                 onOpenProfile = openProfile,
-                bottomBar = { AppBottomBar(currentRoute = AccountRoutes.ROUTE, onSelect = navigateTopLevel) },
-                onOpenProfileEdit = { navController.navigate(AccountRoutes.PROFILE_EDIT_ROUTE) },
+                onOpenProfileEdit = { navController.navigate(SettingsRoutes.PROFILE_EDIT_ROUTE) },
                 onOpenSaved = { navController.navigate(SavedRoutes.ROUTE) },
+                bottomBar = { AppBottomBar(currentRoute = SettingsRoutes.ROUTE, onSelect = navigateTopLevel) },
+                onOpenScheduled = { navController.navigate(ScheduledRoutes.ROUTE) },
             )
         }
-        composable(AccountRoutes.PROFILE_EDIT_ROUTE) {
+        composable(ScheduledRoutes.ROUTE) {
+            val vm: ScheduledViewModel = viewModel(
+                factory = ScheduledViewModel.factory(postRepository, authRepository),
+            )
+            ScheduledScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onOpenAccount = { navController.navigate(SettingsRoutes.ROUTE) },
+            )
+        }
+        composable(SettingsRoutes.PROFILE_EDIT_ROUTE) {
             val vm: ProfileEditViewModel = viewModel(
                 factory = ProfileEditViewModel.factory(userRepository, authRepository),
             )
             ProfileEditScreen(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
-                onLoggedOut = openAccount,
+                onLoggedOut = openSettingsRoute,
             )
         }
         composable(
@@ -182,6 +214,7 @@ fun FlaxiaPulseRoot(
             val postId = entry.arguments?.getString(ArcadeRoutes.ARG_POST_ID).orEmpty()
             GamePlayerScreen(
                 postId = postId,
+                postRepository = postRepository,
                 onBack = { navController.popBackStack() },
                 onOpenThread = openThread,
             )
@@ -196,7 +229,7 @@ fun FlaxiaPulseRoot(
                 onOpenThread = openThread,
                 onOpenProfile = openProfile,
                 onOpenGame = openGame,
-                onOpenAccount = openAccount,
+                onOpenAccount = openSettingsRoute,
             )
         }
         composable(SearchRoutes.ROUTE) {
@@ -223,7 +256,7 @@ fun FlaxiaPulseRoot(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
                 onOpenProfile = openProfile,
-                onOpenAccount = openAccount,
+                onOpenAccount = openSettingsRoute,
                 onOpenGame = openGame,
             )
         }
@@ -262,8 +295,8 @@ private fun AppBottomBar(
     onSelect: (String) -> Unit,
 ) {
     val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        selectedTextColor = MaterialTheme.colorScheme.tertiary,
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
         indicatorColor = MaterialTheme.colorScheme.primaryContainer,
         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -285,9 +318,9 @@ private fun AppBottomBar(
             icon = BottomBarIcon.Vector(Icons.Default.Notifications),
         ),
         BottomBarItem(
-            route = AccountRoutes.ROUTE,
-            labelRes = R.string.nav_account,
-            icon = BottomBarIcon.Vector(Icons.Default.Person),
+            route = SettingsRoutes.ROUTE,
+            labelRes = R.string.nav_settings,
+            icon = BottomBarIcon.Vector(Icons.Default.Settings),
         ),
     )
     Column {

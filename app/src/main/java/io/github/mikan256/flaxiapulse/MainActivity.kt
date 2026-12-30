@@ -5,11 +5,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import io.github.mikan256.flaxiapulse.crowd.CrowdBackgroundController
+import io.github.mikan256.flaxiapulse.data.preferences.ThemeMode
 import io.github.mikan256.flaxiapulse.ui.navigation.FlaxiaPulseRoot
 import io.github.mikan256.flaxiapulse.ui.theme.FlaxiaPulseTheme
 import io.github.mikan256.flaxiapulse.work.NotificationPollScheduler
@@ -22,6 +27,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val openNotificationsSignal = MutableStateFlow(0)
     private val openNotificationsState: StateFlow<Int> = openNotificationsSignal.asStateFlow()
+    private val openSettingsSignal = MutableStateFlow(0)
+    private val openSettingsState: StateFlow<Int> = openSettingsSignal.asStateFlow()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,13 +37,20 @@ class MainActivity : ComponentActivity() {
             handleAuthIntent(intent)
         }
         handleNotificationIntent(intent)
+        handleSettingsIntent(intent)
         setContent {
-            FlaxiaPulseTheme {
+            val container = (application as FlaxiaPulseApp).container
+            val themeMode by container.appPreferences.themeMode.collectAsStateWithLifecycle()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            FlaxiaPulseTheme(darkTheme = darkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    val container = (application as FlaxiaPulseApp).container
                     FlaxiaPulseRoot(
                         authRepository = container.authRepository,
                         postRepository = container.postRepository,
@@ -44,7 +58,10 @@ class MainActivity : ComponentActivity() {
                         notificationRepository = container.notificationRepository,
                         gameRepository = container.gameRepository,
                         searchRepository = container.searchRepository,
+                        cookieStore = container.cookieStore,
+                        appPreferences = container.appPreferences,
                         openNotificationsSignal = openNotificationsState,
+                        openSettingsSignal = openSettingsState,
                     )
                 }
             }
@@ -56,6 +73,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleAuthIntent(intent)
         handleNotificationIntent(intent)
+        handleSettingsIntent(intent)
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
@@ -64,6 +82,14 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(NotificationPollScheduler.EXTRA_OPEN_NOTIFICATIONS)
         setIntent(intent)
         openNotificationsSignal.update { it + 1 }
+    }
+
+    private fun handleSettingsIntent(intent: Intent?) {
+        if (intent == null) return
+        if (!intent.getBooleanExtra(CrowdBackgroundController.EXTRA_OPEN_SETTINGS, false)) return
+        intent.removeExtra(CrowdBackgroundController.EXTRA_OPEN_SETTINGS)
+        setIntent(intent)
+        openSettingsSignal.update { it + 1 }
     }
 
     private fun handleAuthIntent(intent: Intent?) {

@@ -116,6 +116,22 @@ class CookieStore(context: Context) : CookieJar {
         }
     }
 
+    /**
+     * Returns the current session cookie value for flaxia.app, if any.
+     * Intended only for syncing authenticated web views; never log the value.
+     */
+    fun sessionCookieValue(): String? {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            return cookies.firstOrNull { cookie ->
+                cookie.name == "session" &&
+                    cookie.value.isNotBlank() &&
+                    cookie.expiresAt > now &&
+                    domainMatches(SESSION_HOST, cookie.domain, cookie.hostOnly)
+            }?.value
+        }
+    }
+
     private fun domainMatches(host: String, domain: String, hostOnly: Boolean): Boolean {
         if (host == domain) return true
         if (hostOnly) return false

@@ -15,15 +15,15 @@
 2. **コア契約と機能実装を分離する**  
    HTTP エンジン（`FlaxiaApi.kt`）、JSON 設定（`Json.kt`）、エラー変換（`ApiException.kt`）、認証基盤（`data/auth/**`）、認証付き呼び出しヘルパー（`repository/AuthCall.kt`）は安定したコア契約として扱い、機能側はそれを利用するだけにする。
 3. **API は domain 別の extension ファイルに分ける**  
-   `FlaxiaApi` 本体は HTTP 実行だけを担当し、`PostApi.kt` / `UserApi.kt` / `NotificationApi.kt` / `AuthApi.kt` / `GameApi.kt` / `SearchApi.kt` が `FlaxiaApi` の拡張関数としてエンドポイントを定義する。機能追加で `FlaxiaApi.kt` を編集しない。
+   `FlaxiaApi` 本体は HTTP 実行だけを担当し、`PostApi.kt` / `UserApi.kt` / `NotificationApi.kt` / `AuthApi.kt` / `GameApi.kt` / `SearchApi.kt` / `ExtrasApi.kt` / `RecommendationApi.kt` / `VaultApi.kt` が `FlaxiaApi` の拡張関数としてエンドポイントを定義する。機能追加で `FlaxiaApi.kt` を編集しない。
 4. **repository は機能別に分ける**  
-   `AuthRepository.kt` / `PostRepository.kt` / `UserRepository.kt` / `NotificationRepository.kt` / `GameRepository.kt` / `SearchRepository.kt` に分割し、認証必須呼び出しは `repository/AuthCall.kt` の `authedCall`（`sessionVersion` と stale 401 ガード付き）を通す。
+   `AuthRepository.kt` / `PostRepository.kt` / `UserRepository.kt` / `NotificationRepository.kt` / `GameRepository.kt` / `SearchRepository.kt` / `ExtrasRepository.kt` / `RecommendationRepository.kt` / `VaultRepository.kt` に分割し、認証必須呼び出しは `repository/AuthCall.kt` の `authedCall`（`sessionVersion` と stale 401 ガード付き）を通す。ただしプレサインドストレージへのアップロード（`MediaUploader` / `uploadBinary` / `uploadPart` / `finalizeChunkedUpload`）は `authedCall` を通さない（ストレージの 401 でアプリセッションを破棄しないため）。
 5. **ルートは feature-local な `*Routes.kt` に置く**  
-   各画面パッケージに `TimelineRoutes.kt`、`ThreadRoutes.kt`、`ProfileRoutes.kt`、`NotificationsRoutes.kt`、`AccountRoutes.kt`（`PROFILE_EDIT_ROUTE = "account/edit"` を含む）、`ArcadeRoutes.kt`、`SearchRoutes.kt`、`SavedRoutes.kt` を置き、ルート名・引数定義・遷移ヘルパーを機能側で所有する。`ui/navigation/FlaxiaNavHost.kt` は統合担当が単独で編集する。
+   各画面パッケージに `TimelineRoutes.kt`、`ThreadRoutes.kt`、`ProfileRoutes.kt`、`NotificationsRoutes.kt`、`SettingsRoutes.kt`（`ROUTE = "settings"` / `PROFILE_EDIT_ROUTE = "account/edit"`）、`ScheduledRoutes.kt`（`ROUTE = "scheduled"`）、`ArcadeRoutes.kt`、`SearchRoutes.kt`、`SavedRoutes.kt` を置き、ルート名・引数定義・遷移ヘルパーを機能側で所有する。`ui/navigation/FlaxiaNavHost.kt` は統合担当が単独で編集する。専用のマルチプレイルートは持たない（サンドボックス JS ブリッジから GamePlayer 内で公式 Web へハンドオフ）。
 6. **文字列は feature-local な `strings_*.xml` に分ける**  
-   共通文字列は `res/values/strings.xml`、共通コンポーネント用は `strings_components.xml`、機能固有は `strings_timeline.xml` / `strings_thread.xml` / `strings_profile.xml` / `strings_notifications.xml` / `strings_account.xml` / `strings_arcade.xml` / `strings_search.xml` / `strings_saved.xml` に追加する。
+   共通文字列は `res/values/strings.xml`、共通コンポーネント用は `strings_components.xml`、機能固有は `strings_timeline.xml` / `strings_thread.xml` / `strings_profile.xml` / `strings_notifications.xml` / `strings_account.xml` / `strings_scheduled.xml` / `strings_arcade.xml` / `strings_search.xml` / `strings_saved.xml` / `strings_settings.xml` / `strings_vault.xml` / `strings_crowd.xml` / `strings_extras_settings.xml` に追加する。`strings_multiplayer.xml` は削除済み。
 7. **共有ファイルは統合担当が単独編集する**  
-   `FlaxiaPulseApp.kt` / `AppContainer`、`MainActivity.kt`、`ui/navigation/FlaxiaNavHost.kt`、`data/api/FlaxiaApi.kt`（エンジン部）、ビルド設定（WorkManager 依存を含む）、`AndroidManifest.xml`、テーマ、共通 strings などは機能スライスからは編集しない。
+   `FlaxiaPulseApp.kt` / `AppContainer`、`MainActivity.kt`、`ui/navigation/FlaxiaNavHost.kt`、`data/api/FlaxiaApi.kt`（エンジン部）、ビルド設定（WorkManager 依存等）、`AndroidManifest.xml`（FGS サービス / 権限 / intent-filter）、`proguard-rules.pro`、テーマ、共通 strings などは機能スライスからは編集しない。
 
 ### 目標とするコード構成
 
@@ -31,27 +31,41 @@
 
 ```text
 app/src/main/java/io/github/mikan256/flaxiapulse/
-  FlaxiaPulseApp.kt              # Application + AppContainer（統合担当）
-  MainActivity.kt                # ディープリンク / 通知タップ受信 + Compose ホスト（統合担当）
+  FlaxiaPulseApp.kt              # Application + AppContainer（統合担当。recommendationRepository / vaultRepository / vaultManager を保持し、ログアウト / ユーザー名変更で Vault をロック）
+  MainActivity.kt                # ディープリンク / 通知タップ / Crowd open_settings 受信 + テーマ購読 + Compose ホスト（統合担当）
+  crowd/
+    CrowdBackgroundController.kt # flaxia_crowd_prefs / 通知チャンネル / PendingIntent / setEnabled
+    CrowdBackgroundService.kt    # specialUse FGS / WakeLock / オフスクリーン WebView / onRenderProcessGone
   data/
     api/
       ApiException.kt
       Json.kt                    # FlaxiaJson 設定 + HashtagsSerializer
-      PostModels.kt              # Post / Attachment / ReactionSummary / Poll / アップロード・編集 DTO
-      UserModels.kt              # User / UserResponse / FollowResponse / 更新・アバター DTO
+      PostModels.kt              # Post（status / scheduled_at 含む）/ Attachment / ReactionSummary / Poll / アップロード・編集・予約投稿 DTO / ScheduledPostsResponse
+      UserModels.kt              # User / Title / MyTitlesResponse / ProfileUpdateRequest / 更新・アバター DTO
       NotificationModels.kt      # Notification / NotificationActor / NotificationList
       AuthModels.kt              # ExchangeRequest / Response
       GameModels.kt              # ArcadeGame / ArcadeGamePage（camelCase）
       SearchModels.kt            # SearchResponse / TagPostsPage
+      ExtrasModels.kt            # LinkPreview / Report / BugReport / Stamp / ReportCategories
+      RecommendationModels.kt    # EncodedVector / VectorMeta / RecommendedPostsResponse / RecommendationProfile / ProfileSource / ProfileSourcesResponse
+      VaultModels.kt             # VaultKdfParams / VaultDevice / VaultKeysResponse / VaultItem / VaultItemsResponse / SaveVaultItemRequest / VaultItemCiphertext
       FlaxiaApi.kt               # HTTP エンジン（Call.await、execute/get/post 等ヘルパー）
       AuthApi.kt                 # FlaxiaApi 拡張: exchange / me / logout
-      PostApi.kt                 # FlaxiaApi 拡張: getPosts / getPost / getThread / create* / toggle* / prepare / uploadBinary / commit / update / delete / bookmarks / freshs / reactions / vote
-      UserApi.kt                 # FlaxiaApi 拡張: getUser / follow / unfollow / updateProfile / uploadAvatar
+      PostApi.kt                 # FlaxiaApi 拡張: getPosts / getPost / getThread / create* / toggle* / prepare / uploadBinary / uploadPart / finalizeChunkedUpload / commit / update / delete / bookmarks / freshs / reactions / vote
+      UserApi.kt                 # FlaxiaApi 拡張: getUser / follow / unfollow / updateProfile / uploadAvatar / getMyTitles / buildEquipTitleJson / equipTitle / updateProfileMultipart
       NotificationApi.kt         # FlaxiaApi 拡張: getNotifications / markAllNotificationsRead
       GameApi.kt                 # FlaxiaApi 拡張: getGames
       SearchApi.kt               # FlaxiaApi 拡張: searchV2 / getTagPosts
+      ExtrasApi.kt               # FlaxiaApi 拡張: getLinkPreview / reportPost / submitBugReport / getAllStamps / getMyStamps / createStamp / deleteStamp
+      RecommendationApi.kt       # FlaxiaApi 拡張: getRecommendedPosts（client_rank / include_vectors）/ getRecommendationProfileSources
+      VaultApi.kt                # FlaxiaApi 拡張: getVaultKeys / getVaultItems / putVaultItem / deleteVaultItem / deleteVaultItemsByKind
     auth/
-      Pkce.kt, AuthState.kt, CookieStore.kt, AuthManager.kt
+      Pkce.kt, AuthState.kt, CookieStore.kt, AuthManager.kt   # CookieStore は sessionCookieValue() を含む
+    preferences/
+      AppPreferences.kt          # ThemeMode（SYSTEM/LIGHT/DARK）の StateFlow + flaxia_app_prefs
+    vault/
+      VaultCrypto.kt             # 純 JVM/JCA: PBKDF2-HMAC-SHA256 / AES-GCM / AAD コンテキスト / newItemId / リカバリーフレーズ正規化
+      VaultManager.kt            # VaultState StateFlow / VK メモリ保持・fill(0) ゼロ化 / 下書き CRUD / 推薦プロファイル TTL・再構築・暗号化保存
     repository/
       AuthCall.kt                # authedCall(authManager)（sessionVersion / stale-401 ガード）
       AuthRepository.kt
@@ -60,30 +74,40 @@ app/src/main/java/io/github/mikan256/flaxiapulse/
       NotificationRepository.kt
       GameRepository.kt
       SearchRepository.kt
+      ExtrasRepository.kt
+      RecommendationRepository.kt  # おすすめ投稿（任意認証）/ プロファイルソース（authedCall）
+      VaultRepository.kt         # /api/vault/*（authedCall、削除 404 無視）
+      MediaUploader.kt           # 上限付き読み込み / 単一 PUT / チャンク PUT・finalize / リトライ / 例外
   ui/
     theme/                       # Color.kt / Theme.kt / Type.kt
-    navigation/FlaxiaNavHost.kt  # 統合担当: NavHost + 4 タブボトムバー
-    components/                  # Common.kt / PostCard.kt（編集・削除・リアクション・投票・ゲーム）
-    timeline/                    # TimelineScreen.kt / TimelineViewModel.kt / TimelineRoutes.kt
+    navigation/FlaxiaNavHost.kt  # 統合担当: NavHost + 4 タブボトムバー（ホーム / アーケード / 通知 / 設定）
+    components/                  # Common.kt / PostCard.kt（編集・削除・通報メニュー・リアクション・投票・ゲーム）/ PostExtras.kt（リンクプレビュー・通報・スタンプピッカー）
+    timeline/                    # TimelineScreen.kt / TimelineViewModel.kt / TimelineRoutes.kt / TimelineDraftsPanel.kt（3 タブ・Flaxia+ 上限・チャンク・Vault 下書き・予約投稿コンポーザー）
+    scheduled/                   # ScheduledScreen.kt / ScheduledViewModel.kt / ScheduledRoutes.kt（予約投稿一覧・今すぐ公開・削除）
     thread/                      # ThreadScreen.kt / ThreadViewModel.kt / ThreadRoutes.kt
-    profile/                     # ProfileScreen.kt / ProfileViewModel.kt / ProfileRoutes.kt
-    notifications/               # NotificationsScreen.kt / NotificationsViewModel.kt / NotificationsRoutes.kt
-    account/                     # AccountScreen / AccountViewModel / AccountRoutes + ProfileEditScreen / ProfileEditViewModel
-    arcade/                      # ArcadeScreen / ArcadeViewModel / ArcadeRoutes / GamePlayerScreen
-    search/                      # SearchScreen / SearchViewModel / SearchRoutes
-    saved/                       # SavedScreen / SavedViewModel / SavedRoutes
-  util/                          # MediaUrls.kt / TimeFormat.kt / PostText.kt / BoundedRead.kt
+    profile/                     # ProfileScreen.kt / ProfileViewModel.kt / ProfileRoutes.kt（ヘッダーカバー）
+    notifications/               # NotificationsScreen.kt / NotificationsViewModel.kt / NotificationsRoutes.kt（バックグラウンド通知トグルは設定へ移動）
+    account/                     # ProfileEditScreen.kt / ProfileEditViewModel.kt（旧 Account 類は削除済み）
+    settings/                    # SettingsScreen.kt / SettingsViewModel.kt / SettingsRoutes.kt / BugReportDialog.kt / StampSettingsSection.kt / VaultSettingsSection.kt
+    crowd/                       # CrowdSettingsSection.kt（Crowd トグル + 同意シート）
+    arcade/                      # ArcadeScreen.kt（VerticalPager 縦スワイプフィード）/ ArcadeViewModel.kt（recommended / shuffle、Fresh / Bookmark）/ ArcadeRoutes.kt / GamePlayerScreen.kt（4 引数、FlaxiaAndroidMultiplayer JS ブリッジ + MULTIPLAYER_BRIDGE_JS + 公式 Web ハンドオフ）/ GamePlayerViewModel.kt（SWF / フォーカス）
+    search/                      # SearchScreen.kt / SearchViewModel.kt / SearchRoutes.kt
+    saved/                       # SavedScreen.kt / SavedViewModel.kt / SavedRoutes.kt
+  util/                          # MediaUrls.kt / TimeFormat.kt / PostText.kt / BoundedRead.kt / LinkText.kt / NameColors.kt / UploadLimits.kt / RecommendationMath.kt / ScheduledTime.kt
   work/                          # NotificationPollScheduler.kt / NotificationPollWorker.kt
 app/src/main/res/values/
   strings.xml（共通）, strings_components.xml, strings_timeline.xml, strings_thread.xml,
   strings_profile.xml, strings_notifications.xml, strings_account.xml,
-  strings_arcade.xml, strings_search.xml, strings_saved.xml
+  strings_scheduled.xml, strings_arcade.xml, strings_search.xml, strings_saved.xml,
+  strings_settings.xml, strings_vault.xml, strings_crowd.xml, strings_extras_settings.xml
 app/src/main/res/drawable/
-  ic_*.xml（ic_arcade.xml / ic_attach.xml / ic_stat_notification.xml 等）
+  ic_*.xml（ic_arcade.xml / ic_attach.xml / ic_stat_notification.xml / ic_reply.xml / ic_bookmark*.xml / ic_favorite*.xml / ic_repeat.xml 等）
 app/src/test/java/io/github/mikan256/flaxiapulse/
-  data/api/    # ApiModelsTest / GameModelsTest / PostExpansionModelsTest / SearchModelsTest / UserProfileModelsTest
-  data/auth/   # PkceTest / AuthCallbackTest
-  util/        # MediaUrlsTest / PostTextTest / TimeFormatTest / BoundedReadTest
+  data/api/        # ApiModelsTest / PostExpansionModelsTest / ExtrasModelsTest / GameModelsTest / SearchModelsTest / UserProfileModelsTest / UserTitlesModelsTest / RecommendationModelsTest / ScheduledPostModelsTest
+  data/auth/       # PkceTest / AuthCallbackTest
+  data/vault/      # VaultCryptoTest / VaultManagerDraftTest / VaultManagerRecommendationTest
+  data/repository/ # MediaUploaderTest
+  util/            # MediaUrlsTest / MediaUrlsResolveTest / PostTextTest / TimeFormatTest / BoundedReadTest / LinkTextTest / NameColorsTest / UploadLimitsTest / RecommendationMathTest / ScheduledTimeTest
 ```
 
 ## ワークストリームと所有権マップ
@@ -91,61 +115,78 @@ app/src/test/java/io/github/mikan256/flaxiapulse/
 | ワークストリーム | 主な所有パス（編集可） | 備考 / 重複 |
 |---|---|---|
 | Core 基盤 | `.../data/api/FlaxiaApi.kt`（エンジン部のみ）, `Json.kt`, `ApiException.kt`, `.../data/auth/**`, `.../repository/AuthCall.kt`, `app/build.gradle.kts`, `gradle/libs.versions.toml`, `AndroidManifest.xml`, `app/proguard-rules.pro` | `FlaxiaPulseApp.kt` / `MainActivity.kt` / `FlaxiaNavHost.kt` は Integration と共有。初期構築は Core、以後の変更は Integration 担当のみ。`FlaxiaApi.kt` にエンドポイントを追記しない（拡張ファイル側へ）。WorkManager 依存追加は Integration 経由。 |
-| Post data | `.../data/api/PostModels.kt`, `PostApi.kt`, `.../repository/PostRepository.kt`, `app/src/test/.../data/api/PostExpansionModelsTest.kt` | 添付アップロード（prepare / PUT / commit）、返信添付（`gifKey`）、編集 / 削除、リアクション、アンケート投票、ブックマーク / Fresh 一覧を含む拡張。`FlaxiaApi.kt` / `AuthCall.kt` の契約に依存。UI スライスからは直接編集されない。 |
-| User data | `.../data/api/UserModels.kt`, `UserApi.kt`, `.../repository/UserRepository.kt`, `app/src/test/.../data/api/UserProfileModelsTest.kt` | プロフィール更新（`PATCH /api/users/me`）、アバター（`POST /api/users/me/avatar`）を含む。Post data と独立。Profile UI / ProfileEdit UI が利用。 |
-| Notification / Push | `.../data/api/NotificationModels.kt`, `NotificationApi.kt`, `.../repository/NotificationRepository.kt`, `.../ui/notifications/**`, `res/values/strings_notifications.xml`, `.../work/**`（`NotificationPollScheduler.kt`, `NotificationPollWorker.kt`）, `res/drawable/ic_stat_notification.xml` | 通知の data + UI + WorkManager による 15 分間隔のローカル通知ポーリングを 1 スライスとして所有。WorkManager 依存の追加は Integration。 |
-| Auth / Account UI（ProfileEdit 含む） | `.../data/api/AuthModels.kt`, `AuthApi.kt`, `.../repository/AuthRepository.kt`, `.../ui/account/**`（`AccountScreen`, `AccountViewModel`, `AccountRoutes`, `ProfileEditScreen`, `ProfileEditViewModel`）, `res/values/strings_account.xml` | `data/auth/**` と `AuthCall.kt` は Core 基盤所有。`ProfileEdit` の `UserRepository` 追加分は User data と調整する。`AccountRoutes.PROFILE_EDIT_ROUTE = "account/edit"`。 |
-| Timeline UI | `.../ui/timeline/**`（`TimelineScreen.kt`, `TimelineViewModel.kt`, `TimelineRoutes.kt`）, `res/values/strings_timeline.xml` | 新規投稿シート（添付付き投稿）は Timeline 内に実装し、専用の投稿用パッケージは作らない。編集 / 削除ダイアログも含む。 |
-| Thread UI | `.../ui/thread/**`（`ThreadScreen.kt`, `ThreadViewModel.kt`, `ThreadRoutes.kt`）, `res/values/strings_thread.xml` | 返信入力（添付 1 件、`gifKey`）と編集 / 削除は Thread 内に実装。 |
-| Profile UI | `.../ui/profile/**`（`ProfileScreen.kt`, `ProfileViewModel.kt`, `ProfileRoutes.kt`）, `res/values/strings_profile.xml` | Post data / User data / Shared UI に依存。編集 / 削除・リアクション・投票・ゲーム遷移を扱う。 |
-| Arcade | `.../data/api/GameModels.kt`, `GameApi.kt`, `.../repository/GameRepository.kt`, `.../ui/arcade/**`（`ArcadeScreen.kt`, `ArcadeViewModel.kt`, `ArcadeRoutes.kt`, `GamePlayerScreen.kt`）, `res/values/strings_arcade.xml`, `res/drawable/ic_arcade.xml`, `app/src/test/.../data/api/GameModelsTest.kt` | ゲーム一覧（offset / token、postId 重複排除）と WebView プレイヤー。WebView は `sandbox.flaxia.app` のローダーとホスト許可リストに限定する。 |
-| Search | `.../data/api/SearchModels.kt`, `SearchApi.kt`, `.../repository/SearchRepository.kt`, `.../ui/search/**`（`SearchScreen.kt`, `SearchViewModel.kt`, `SearchRoutes.kt`）, `res/values/strings_search.xml`, `app/src/test/.../data/api/SearchModelsTest.kt` | 検索 v2（投稿 / ユーザー / ゲーム）とタグ投稿一覧（cursor）。Post data のトグル・編集・削除を利用。 |
+| Post data | `.../data/api/PostModels.kt`, `PostApi.kt`, `.../repository/PostRepository.kt`, `app/src/test/.../data/api/PostExpansionModelsTest.kt`, `ScheduledPostModelsTest.kt` | 添付アップロード（prepare / PUT / commit）、返信添付（`gifKey`）、編集 / 削除、リアクション、アンケート投票、ブックマーク / Fresh 一覧、予約投稿（`status` / `scheduled_at`、`ScheduledPostsResponse`、`createScheduledPost` / `commitPost(scheduledAt)` / `getScheduledPosts` / `publishNow`）を含む拡張。`FlaxiaApi.kt` / `AuthCall.kt` の契約に依存。UI スライスからは直接編集されない。 |
+| Plus / メディアアップロード | `.../util/UploadLimits.kt`, `.../repository/MediaUploader.kt`, `app/src/test/.../util/UploadLimitsTest.kt`, `app/src/test/.../data/repository/MediaUploaderTest.kt` | Flaxia+ 判定（Free 4 / 25MB / 50MB、Plus 32 / 128MB / 256MB）、チャンク（16MB / 最大 8）、リトライ、`UploadTooLargeException` / `UploadReadException` を所有。Timeline / Thread の ViewModel は `UploadLimits.forUser` と `MediaUploader` を呼ぶ側として契約に依存（呼び出し変更は Timeline / Thread オーナーと調整）。プレサインド PUT を `authedCall` でラップしない。 |
+| User data / 称号 | `.../data/api/UserModels.kt`, `UserApi.kt`, `.../repository/UserRepository.kt`, `app/src/test/.../data/api/UserProfileModelsTest.kt`, `UserTitlesModelsTest.kt` | プロフィール更新（multipart `PATCH /api/users/me`）、アバター（`POST /api/users/me/avatar`）、称号一覧（`GET /api/titles/me`）、称号装備（`PUT /api/titles/me/equipped`、`buildEquipTitleJson`）を含む。Post data / Profile UI / ProfileEdit UI が利用。 |
+| Notification / Push | `.../data/api/NotificationModels.kt`, `NotificationApi.kt`, `.../repository/NotificationRepository.kt`, `.../ui/notifications/**`, `res/values/strings_notifications.xml`, `.../work/**`（`NotificationPollScheduler.kt`, `NotificationPollWorker.kt`）, `res/drawable/ic_stat_notification.xml` | 通知の data + UI + WorkManager による 15 分間隔のローカル通知ポーリングを 1 スライスとして所有。バックグラウンド通知トグルは `ui/settings/SettingsScreen.kt` 側へ移動済み（Settings スライス所有、通知の定数 / Scheduler はこのスライス所有）。WorkManager 依存の追加は Integration。 |
+| Settings / Auth UI | `.../data/preferences/AppPreferences.kt`, `.../data/api/AuthModels.kt`, `AuthApi.kt`, `.../repository/AuthRepository.kt`, `.../ui/settings/**`（`SettingsScreen`, `SettingsViewModel`, `SettingsRoutes`, `BugReportDialog`, `StampSettingsSection`, `VaultSettingsSection`）, `res/values/strings_settings.xml`, `res/values/strings_extras_settings.xml`, `res/values/strings_vault.xml` | 設定タブ（アカウント / 予約投稿導線 / テーマ永続化 / 通知トグル / Vault セクション / スタンプ管理 / Crowd セクションのホスト / バグ報告 / アプリ情報）、`AppPreferences`、ログイン導線を所有。`data/auth/**` と `AuthCall.kt` は Core 基盤所有。`VaultSettingsSection` は `VaultManager` の契約に依存（鍵導出は `VaultCrypto` / Vault スライス所有、値はログに出さない）。`ProfileEdit` は別スライス。`strings_account.xml` は ProfileEdit スライス所有だが設定画面も既存の共通アカウント文言を参照するため変更時は調整。`BugReportDialog` / `StampSettingsSection` は ExtrasRepository・`PostExtras` の契約に依存。 |
+| ProfileEdit UI | `.../ui/account/**`（`ProfileEditScreen.kt`, `ProfileEditViewModel.kt` のみ。旧アカウント UIのファイル群は削除済み）, `res/values/strings_account.xml`, `.../util/NameColors.kt`, `app/src/test/.../util/NameColorsTest.kt` | プロフィール編集（ヘッダー / アバター / 表示名 / 自己紹介 / Flaxia+ 表示名色 12 色 / 所有称号）を所有。User data / UserRepository に依存。`SettingsRoutes.PROFILE_EDIT_ROUTE = "account/edit"` は Settings スライスが定義し、Integration が `ui/account` の `ProfileEditScreen` を接続する。 |
+| Extras（リンクプレビュー / 通報 / バグ / スタンプ） | `.../data/api/ExtrasModels.kt`, `ExtrasApi.kt`, `.../repository/ExtrasRepository.kt`, `.../ui/components/PostExtras.kt`, `.../util/LinkText.kt`, `app/src/test/.../data/api/ExtrasModelsTest.kt`, `.../util/LinkTextTest.kt`, `.../util/MediaUrlsResolveTest.kt` | リンクプレビュー（`LinkPreviewCache` / `LinkText`）、通報（`ReportCategories` / `ReportPostDialog`）、スタンプピッカー（`StampCache` / `StampPickerContent`）、バグ報告の data 契約を所有。`PostCard.kt` への呼び出し追加と `strings_components.xml` の文言追加は Shared UI オーナーへ依頼。`StampSettingsSection` / `BugReportDialog` は Settings スライスが所有し ExtrasRepository を利用。 |
+| Crowd | `.../crowd/**`（`CrowdBackgroundController.kt`, `CrowdBackgroundService.kt`）, `.../ui/crowd/**`（`CrowdSettingsSection.kt`）, `res/values/strings_crowd.xml` | Crowd のオプトイン設定、同意シート WebView（公式 `https://flaxia.app/settings?category=crowd`）、`flaxia_crowd_prefs`、`open_settings` extra 定数、specialUse FGS、常駐通知、WakeLock、オフスクリーン WebView を所有。`AndroidManifest.xml` のサービス / 権限 / プロパティと `MainActivity` の `open_settings` 処理、`SettingsScreen` へのセクション埋め込み、Settings スライスとの調整は Integration / Settings 経由。Cookie 同期は `CookieStore.sessionCookieValue()` を利用し値はログに出さない。 |
+| Vault | `.../data/api/VaultModels.kt`, `VaultApi.kt`, `.../data/vault/**`（`VaultCrypto.kt`, `VaultManager.kt`）, `.../repository/VaultRepository.kt`, `app/src/test/.../data/vault/**`（`VaultCryptoTest`, `VaultManagerDraftTest`, `VaultManagerRecommendationTest`） | Web 互換 Vault 暗号（PBKDF2-HMAC-SHA256 UTF-8 パスワード、AES-GCM-128、AAD コンテキスト `flaxia.vault.vk.v1` / `flaxia.vault.vk.recovery.v1` / `flaxia.vault.itemkey.v1:<itemId>` / `flaxia.vault.payload.v1:<itemId>`、`base64(iv).base64(ciphertext)`）、Vault 状態 StateFlow、VK メモリ保持・`fill(0)` ゼロ化、下書き（`post_draft`、Web 互換 JSON、visibility 正規化、最大 20 件）、推薦プロファイル（`reco-profile-v1`、TTL 15 分）を所有。鍵は永続化せずログにも出さない。`VaultSettingsSection` は Settings スライスが所有し `VaultManager` を利用。`AppContainer` の認証購読によるロックは Integration。Vault のプロビジョニング / 鍵ローテーション / リカバリーフレーズ生成 / デバイス鍵 / QR ペアリングは対象外。 |
+| Recommendation | `.../data/api/RecommendationModels.kt`, `RecommendationApi.kt`, `.../repository/RecommendationRepository.kt`, `.../util/RecommendationMath.kt`, `app/src/test/.../data/api/RecommendationModelsTest.kt`, `.../util/RecommendationMathTest.kt` | おすすめ投稿（`GET /api/posts/recommended`、ログイン中 + Vault 解除 + プロファイルありで `limit=40&client_rank=1&include_vectors=1`）、プロファイルソース（`GET /api/recommendations/profile-sources`、`authedCall`）、int8 量子化ベクトルデコード、正規化コサイン、加重平均 → L2 正規化プロファイル、ランキング（base score クランプ [0,1]、personalWeight 0.45、MMR λ 0.75、著者上限 2、安定タイブレーク）を所有。プロファイルベクトルは端末外へ出さない。Timeline UI はこの契約を利用する。 |
+| Scheduled Posts | `.../util/ScheduledTime.kt`, `PostModels.kt` / `PostApi.kt` / `PostRepository.kt` の予約投稿部分, `.../ui/scheduled/**`, `res/values/strings_scheduled.xml`, `app/src/test/.../util/ScheduledTimeTest.kt`, `.../data/api/ScheduledPostModelsTest.kt` | 厳格 ISO 8601（明示オフセット）・妥当な暦日・未来・最大 365 日先の検証と UTC `.SSSZ` 正規化、テキストのみ `POST /api/posts/commit {text, scheduledAt}`、添付付き commit `scheduledAt`、`GET /api/posts/scheduled`、`POST /api/posts/:id/publish-now`、削除、`ScheduledScreen` / `ScheduledViewModel` / `ScheduledRoutes`（`ROUTE = "scheduled"`）を所有。Timeline コンポーザーの予約投稿チップ / ピッカーは Timeline UI オーナーが UI を担い `ScheduledTime` 契約を利用。編集 / 再スケジュールはサーバー非対応。 |
+| Arcade / Player | `.../data/api/GameModels.kt`, `GameApi.kt`, `.../repository/GameRepository.kt`, `.../ui/arcade/**`（`ArcadeScreen.kt`, `ArcadeViewModel.kt`, `ArcadeRoutes.kt`, `GamePlayerScreen.kt`, `GamePlayerViewModel.kt`）, `res/values/strings_arcade.xml`, `res/drawable/ic_arcade.xml`, `app/src/test/.../data/api/GameModelsTest.kt` | 本家風の全画面縦スワイプフィード（`VerticalPager` 1 ページ 1 ゲーム、全画面サムネイル + スクリム、中央プレイボタン / ページタップ、右側フローティングレール Fresh / コメント / Bookmark / 共有、左下タイトル / 作成者 / 相対時刻 / タイプチップ、スワイプヒント、末尾手前先読み、読み込み中 / 終端、更新、Snackbar、空 / エラー / 読み込み）を所有。`ArcadeViewModel(gameRepository, postRepository, authRepository)` はログイン中 `recommended=true` / 未ログイン `shuffle=true&token/offset`、Fresh / Bookmark トグル（ログイン導線、pending / 世代ガード）、`postId.ifBlank{id}` 重複排除。`GamePlayerScreen(postId, postRepository, onBack, onOpenThread)` は SWF / サンドボックス判定、SWF 用 Cookie なしクライアント + CSP 除去 + Ruffle WebGL、サンドボックス フォーカス JS、WebView 最適化、フルスクリーン、エラーオーバーレイ、破棄、およびサンドボックス連携マルチプレイの JS ブリッジ（`FlaxiaAndroidMultiplayer.connect(gameId, roomId)` / `MULTIPLAYER_BRIDGE_JS` / 1 ページ 1 回 / 未ログイン案内 / セッション Cookie 同期 + 公式 `https://flaxia.app/arcade/<postId>` への同一 WebView ハンドオフ / Web モードバナー / 破棄時 Cookie 削除）を所有。`ArcadeRoutes.GAME_ROUTE` / `game(postId)` を提供。PostCard のゲームボタン / サムネイルは Shared UI と調整。 |
+| Multiplayer handoff（サンドボックス連携） | `.../ui/arcade/GamePlayerScreen.kt` の `FlaxiaAndroidMultiplayer` / `MULTIPLAYER_BRIDGE_JS` / Web モード、`res/values/strings_arcade.xml` の関連文言 | 専用画面 / ルート / TopAppBar アクションは持たない（旧 `ui/multiplayer/**` と `strings_multiplayer.xml` は削除済み）。Arcade / Player スライスが JS ブリッジ・ログイン案内・Cookie 同期 / flush / 破棄・公式 `https://flaxia.app/arcade/<postId>` ハンドオフを所有。ネイティブ WS / ロビーは実装しない。上流 `/api/multiplayer/*` と `wss` は参照のみ。 |
+| Timeline UI | `.../ui/timeline/**`（`TimelineScreen.kt`, `TimelineViewModel.kt`, `TimelineRoutes.kt`, `TimelineDraftsPanel.kt`）, `res/values/strings_timeline.xml` | 3 タブ（おすすめ / フォロー中 / 全体、`TimelineTab` 3 値、既定おすすめ）、おすすめクライアントランキング（Vault 推薦プロファイル、サーバー順フォールバック、バッチキュー / 重複排除 / 世代ガード、認証 / Vault 状態変化時の再取得）、新規投稿シート（Flaxia+ 上限・添付・チャンク・予約投稿チップ / 2 段階 Date/Time ピッカー）、Vault 下書き保存 / 一覧パネル / 読み込み / 削除、TopAppBar の予約投稿導線（ログイン中）、編集 / 削除 / 通報 / リンクプレビューを所有。`TimelineViewModel(postRepository, authRepository, vaultManager, contentResolver = null, recommendationRepository)`。Plus / Vault / Recommendation / Scheduled 契約に依存。 |
+| Thread UI | `.../ui/thread/**`（`ThreadScreen.kt`, `ThreadViewModel.kt`, `ThreadRoutes.kt`）, `res/values/strings_thread.xml` | 返信入力（添付 1 件、`gifKey`、プラン上限・チャンクアップロード）と編集 / 削除 / 通報 / プレビューは Thread 内に実装。Plus / Extras 契約に依存。 |
+| Profile UI | `.../ui/profile/**`（`ProfileScreen.kt`, `ProfileViewModel.kt`, `ProfileRoutes.kt`）, `res/values/strings_profile.xml` | Post data / User data / Shared UI に依存。ヘッダーカバー表示、編集 / 削除・リアクション・投票・ゲーム遷移・通報・プレビューを扱う。 |
+| Search | `.../data/api/SearchModels.kt`, `SearchApi.kt`, `.../repository/SearchRepository.kt`, `.../ui/search/**`（`SearchScreen.kt`, `SearchViewModel.kt`, `SearchRoutes.kt`）, `res/values/strings_search.xml`, `app/src/test/.../data/api/SearchModelsTest.kt` | 検索 v2（投稿 / ユーザー / ゲーム）とタグ投稿一覧（cursor）。Post data / Shared UI のトグル・編集・削除・通報・プレビューを利用。 |
 | Saved | `.../ui/saved/**`（`SavedScreen.kt`, `SavedViewModel.kt`, `SavedRoutes.kt`）, `res/values/strings_saved.xml` | ブックマーク / Fresh の一覧 UI。データ取得は Post data の `getBookmarks` / `getFreshs` に依存。 |
-| Shared UI | `.../ui/components/**`（`PostCard.kt` の編集 / 削除メニュー、リアクション、投票、ゲームサムネイル含む）, `.../ui/theme/**`, `.../util/**`（`MediaUrls.kt` の thumbnailUrl / imageUrl / legacyGifUrl 含む）, `res/drawable/ic_*.xml`（`ic_attach.xml` 等。機能固有アイコンは各スライス記載に従う）, `res/values/strings_components.xml` | 機能固有の文字列は各 feature の `strings_*.xml` へ。テーマ変更は全画面に影響するため統合タスクで実施。 |
-| Integration | `.../ui/navigation/FlaxiaNavHost.kt`（新ルート + 4 タブボトムバー）, `.../FlaxiaPulseApp.kt`（`AppContainer` に Game / Search Repository 追加）, `.../MainActivity.kt`（ディープリンク + `open_notifications` extra 配線）, `AndroidManifest.xml`（`POST_NOTIFICATIONS`）, `gradle/libs.versions.toml` / `app/build.gradle.kts`（WorkManager 2.12.0）, `res/values/strings.xml`, `README.md`, `AGENTS.md`, `docs/**`, `.opencode/**` | 共有ファイルの唯一の編集担当。ルート・依存・文字列・権限の統合を担当。 |
+| Shared UI | `.../ui/components/**` のうち `Common.kt`, `PostCard.kt`（編集 / 削除 / 通報メニュー、リアクション、投票、ゲームサムネイル、`PostLinkPreview` / `ReportPostDialog` 呼び出し）, `.../ui/theme/**`, `.../util/**` のうち `MediaUrls.kt`（`resolveUrl` 含む）/ `TimeFormat.kt` / `PostText.kt` / `BoundedRead.kt`, 共通 `res/drawable/ic_*.xml`（`ic_attach` / `ic_reply` / `ic_bookmark*` / `ic_favorite*` / `ic_repeat` 等。機能固有アイコンは各スライス記載に従う）, `res/values/strings_components.xml` | 機能固有の文字列は各 feature の `strings_*.xml` へ。`PostExtras.kt` は Extras スライス所有。`MediaUrls.resolveUrl` の追加・`strings_components.xml` の Extras 文言追加は Shared UI オーナーが行う。テーマ変更は全画面に影響するため統合タスクで実施。 |
+| Integration | `.../ui/navigation/FlaxiaNavHost.kt`（`settings` / `account/edit` / `scheduled` / `game/{postId}` 接続、4 タブボトムバー ホーム / アーケード / 通知 / 設定、旧 `multiplayer/{postId}` は削除）, `.../FlaxiaPulseApp.kt`（`AppContainer` に `AppPreferences` / `ExtrasRepository` / `recommendationRepository` / `vaultRepository` / `vaultManager` を保持し、`authState` 購読で `LoggedOut` / ユーザー名変更時に Vault をロック）, `.../MainActivity.kt`（ディープリンク + `open_notifications` / `open_settings` extra 配線 + テーマ購読 + `FlaxiaPulseTheme(darkTheme=...)`）, `AndroidManifest.xml`（`POST_NOTIFICATIONS` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `WAKE_LOCK`、`CrowdBackgroundService` specialUse 宣言 + property）, `gradle/libs.versions.toml` / `app/build.gradle.kts`, `res/values/strings.xml`（`nav_settings` 等）, `README.md`, `AGENTS.md`, `docs/**`, `.opencode/**` | 共有ファイルの唯一の編集担当。ルート・依存・文字列・権限・サービス宣言の統合を担当。`TimelineViewModel.factory` / `ArcadeViewModel.factory`（3 リポジトリ）/ `GamePlayerScreen`（4 引数）の接続と `VaultManager(vaultRepository, recommendationRepository)` の組み立てを含む。権限は変更なし。 |
 | QA / Release | `app/src/test/**` の追加・修正、ビルド設定レビュー、エミュレータ / 実機スモーク、リリースビルド確認、`docs/screenshots/**` | ビルド設定の変更自体は Core / Integration 経由。テストコードは QA が所有し、機能スライスは自身のテストを追加してよいが、他スライスのテストファイルは触らない。 |
 
 ### 重複・境界の明示
 
-- **1 ファイルにつき同時に 1 オーナー**。上表で共有と書かれたファイル（`FlaxiaPulseApp.kt`、`MainActivity.kt`、`FlaxiaNavHost.kt`、`FlaxiaApi.kt`、`libs.versions.toml`、`app/build.gradle.kts`、`strings.xml`）は、機能スライスのサブエージェントからは**読み取り専用**とする。
-- `FlaxiaApi.kt` はコアの HTTP エンジン部（`Core 基盤`）だけが編集し、エンドポイントは各 `*Api.kt` 拡張ファイル（Post / User / Notification / Auth / Game / Search スライス）が所有する。
-- `AuthRepository.kt` は Auth / Account UI スライス、`AuthCall.kt` と `AuthManager.kt` / `CookieStore.kt` / `Pkce.kt` は Core 基盤が所有する。`UserRepository.kt` のプロフィール更新 / アバター追加分は User data スライスが所有し、`ProfileEditScreen` / `ProfileEditViewModel` は Auth / Account UI スライスが所有する。
-- `work/**` は Notification / Push スライスが所有し、WorkManager の依存追加（`libs.versions.toml` / `app/build.gradle.kts`）と `AndroidManifest.xml` の `POST_NOTIFICATIONS` は Integration が行う。`MainActivity.kt` の `open_notifications` extra 処理も Integration のみが編集する。
+- **1 ファイルにつき同時に 1 オーナー**。上表で共有と書かれたファイル（`FlaxiaPulseApp.kt`、`MainActivity.kt`、`FlaxiaNavHost.kt`、`FlaxiaApi.kt`、`libs.versions.toml`、`app/build.gradle.kts`、`AndroidManifest.xml`、`strings.xml`）は、機能スライスのサブエージェントからは**読み取り専用**とする。
+- `FlaxiaApi.kt` はコアの HTTP エンジン部（`Core 基盤`）だけが編集し、エンドポイントは各 `*Api.kt` 拡張ファイル（Post / User / Notification / Auth / Game / Search / Extras スライス）が所有する。
+- `AuthRepository.kt` は Settings / Auth UI スライス、`AuthCall.kt` と `AuthManager.kt` / `CookieStore.kt` / `Pkce.kt` は Core 基盤が所有する。`UserRepository.kt` のプロフィール更新 / アバター / 称号追加分は User data スライスが所有し、`ProfileEditScreen` / `ProfileEditViewModel` は ProfileEdit UI スライスが所有する。`NameColors.kt` は ProfileEdit UI スライスが所有する。
+- `data/preferences/AppPreferences.kt` は Settings / Auth UI スライスが所有し、Integration は `MainActivity` で購読するだけにする。
+- `crowd/**` は Crowd スライスが所有し、`AndroidManifest.xml` のサービス / 権限追加と `MainActivity.kt` の `open_settings` extra 処理は Integration のみが編集する。`SettingsScreen` への `CrowdSettingsSection` 埋め込みは Settings オーナーが行う。
+- `ui/multiplayer/**` / `MultiplayerScreen` / `MultiplayerRoutes` / `strings_multiplayer.xml` は削除済み。専用画面 / ルートは復活させず、サンドボックス連携マルチプレイの JS ブリッジ・Cookie 同期 / 削除・公式 `https://flaxia.app/arcade/<postId>` へのハンドオフは Arcade / Player スライス（`GamePlayerScreen`）が所有し、`FlaxiaNavHost.kt` は `GamePlayerScreen` を 4 引数で接続するだけにする。
+- `data/vault/**` と `data/api/VaultModels.kt` / `VaultApi.kt` / `repository/VaultRepository.kt` は Vault スライスが所有し、`ui/settings/VaultSettingsSection.kt` は Settings スライスが所有する。`VaultRepository` は `authedCall` を通し、削除の 404 は無視、保存の 409 は `KEY_CHANGED` として再ロックする。`AppContainer` の認証購読ロックは Integration のみが編集する。
+- `data/api/RecommendationModels.kt` / `RecommendationApi.kt` / `repository/RecommendationRepository.kt` / `util/RecommendationMath.kt` は Recommendation スライスが所有し、Timeline UI はその契約を利用する。`getRecommendedPosts` は任意認証（401 でセッションを破棄しない）、`getProfileSources` は `authedCall`。プロファイルベクトルは端末外へ出さない。
+- `util/ScheduledTime.kt` と `ui/scheduled/**` / `strings_scheduled.xml` は Scheduled Posts スライスが所有し、`PostModels` / `PostApi` / `PostRepository` の予約投稿部分は Post data オーナーが実装する。Timeline UI オーナーはコンポーザーの予約投稿 UI を `ScheduledTime` 契約に合わせて実装する。
+- `work/**` は Notification / Push スライスが所有し、WorkManager の依存追加（`libs.versions.toml` / `app/build.gradle.kts`）と `AndroidManifest.xml` の `POST_NOTIFICATIONS` は Integration が行う。`MainActivity.kt` の `open_notifications` extra 処理も Integration のみが編集する。バックグラウンド通知トグル UI は Settings スライスが所有し、`NotificationPollScheduler` の定数 / API を利用する。
+- `ui/components/PostExtras.kt` と `util/LinkText.kt` は Extras スライスが所有し、`PostCard.kt` は Shared UI オーナーが Extras の `PostLinkPreview` / `ReportPostDialog` / `StampPickerContent` を呼び出すだけにする。`util/MediaUrls.kt` と `strings_components.xml` は Shared UI オーナーが所有し、Extras は必要な追加を依頼する。
+- `util/UploadLimits.kt` と `repository/MediaUploader.kt` は Plus スライスが所有し、Timeline / Thread UI スライスはそれらを呼び出す（呼び出し追加は自身の ViewModel 内で行う）。
 - 依存追加は `gradle/libs.versions.toml` と `app/build.gradle.kts` の両方を編集する必要があるため、**Core 基盤または Integration の統合タスクでのみ**行う。
 
 ## 共有ファイル / 統合ポイント一覧とルール
 
 | 共有ファイル / ポイント | ルール |
 |---|---|
-| `FlaxiaPulseApp.kt` / `AppContainer` | リポジトリ・API・認証の組み立ては Integration タスクで行う（拡張で `GameRepository` / `SearchRepository` を追加済み）。機能スライスは新しいリポジトリや依存を要求するに留め、ファイルを編集しない。 |
-| `MainActivity.kt` | ディープリンク受信、通知タップ（`NotificationPollScheduler.EXTRA_OPEN_NOTIFICATIONS`）の受信、Compose ホスト。Interface 先行で必要なコールバックを定義し、変更は Integration のみ。 |
-| `ui/navigation/FlaxiaNavHost.kt` | `*Routes.kt` のルート定義を import して接続するだけにする（`arcade` / `game/{postId}` / `search` / `saved` / `account/edit` を含む）。ボトムバーは 4 タブ（ホーム / アーケード / 通知 / アカウント）。機能側は `XxxRoutes.kt` にルート名・引数・遷移ヘルパーを定義してから Integration に接続を依頼する。 |
+| `FlaxiaPulseApp.kt` / `AppContainer` | リポジトリ・API・認証・`AppPreferences`・`ExtrasRepository`・`recommendationRepository`・`vaultRepository`・`vaultManager` の組み立ては Integration タスクで行う。`authState` を購読し、`LoggedOut` / ユーザー名変更時に `vaultManager.lock()` する。機能スライスは新しいリポジトリや依存を要求するに留め、ファイルを編集しない。 |
+| `MainActivity.kt` | ディープリンク受信、通知タップ（`NotificationPollScheduler.EXTRA_OPEN_NOTIFICATIONS`）・Crowd 通知タップ（`CrowdBackgroundController.EXTRA_OPEN_SETTINGS`）の受信、テーマ購読（`AppPreferences.themeMode` → `FlaxiaPulseTheme(darkTheme=...)`）、Compose ホスト。Interface 先行で必要なコールバックを定義し、変更は Integration のみ。 |
+| `ui/navigation/FlaxiaNavHost.kt` | `*Routes.kt` のルート定義を import して接続するだけにする（`arcade` / `game/{postId}` / `search` / `saved` / `settings` / `account/edit` / `scheduled` を含む）。ボトムバーは 4 タブ（ホーム / アーケード / 通知 / 設定）。`multiplayer/{postId}` ルートは削除済み。`TimelineViewModel.factory(postRepository, authRepository)` / `ArcadeViewModel.factory(gameRepository, postRepository, authRepository)` / `GamePlayerScreen(postId, postRepository, onBack, onOpenThread)` を接続する。機能側は `XxxRoutes.kt` にルート名・引数・遷移ヘルパーを定義してから Integration に接続を依頼する。 |
 | `data/api/FlaxiaApi.kt`（エンジン部） | 認証・JSON・エラー変換・User-Agent・HTTP ヘルパーなど共通挙動の変更は Core 基盤 / Integration のみ。機能エンドポイントは追加しない。 |
-| `gradle/libs.versions.toml` / `app/build.gradle.kts` | 依存追加・バージョン更新は統合担当のみ（WorkManager 2.12.0 は追加済み）。サブエージェントは「必要な依存と理由」を報告する。 |
-| `AndroidManifest.xml` / `proguard-rules.pro` | 権限（`INTERNET` / `POST_NOTIFICATIONS`）・intent-filter・R8 ルールの変更は Core 基盤 / Integration のみ。 |
-| `ui/theme/**` | デザイン変更は Shared UI または統合タスクで実施し、機能スライスからは触らない。 |
-| `res/values/strings.xml` | 共通文字列（4 タブのナビゲーションラベル等）のみ Integration が編集。機能固有文字列は各 `strings_<feature>.xml` に追加する。 |
-| `res/drawable/ic_*.xml` | 機能固有アイコン（`ic_arcade.xml` / `ic_stat_notification.xml`）は各スライス、共通アイコン（`ic_attach.xml` 等）は Shared UI の所有。追加時は重複に注意する。 |
-| `docs/**`, `README.md`, `AGENTS.md`, `.opencode/**` | ドキュメント・設定は Integration が単独編集する（スクリーンショット `docs/screenshots/**` は QA が更新する）。 |
+| `gradle/libs.versions.toml` / `app/build.gradle.kts` | 依存追加・バージョン更新は統合担当のみ（WorkManager 2.12.0 は追加済み。第 2 拡張・M7 では新規依存なし。Vault 暗号は純 JVM/JCA、推薦数学は Kotlin 標準ライブラリのみ）。サブエージェントは「必要な依存と理由」を報告する。 |
+| `AndroidManifest.xml` / `proguard-rules.pro` | 権限（`INTERNET` / `POST_NOTIFICATIONS` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `WAKE_LOCK`）・`CrowdBackgroundService` の `specialUse` 宣言 / property・intent-filter・R8 ルールの変更は Core 基盤 / Integration のみ。 |
+| `ui/theme/**` | デザイン変更は Shared UI または統合タスクで実施し、機能スライスからは触らない。`FlaxiaPulseTheme(darkTheme)` はテーマ切替の契約。 |
+| `res/values/strings.xml` | 共通文字列（4 タブのナビゲーションラベル: `nav_home` / `nav_arcade` / `nav_notifications` / `nav_settings` 等）のみ Integration が編集。機能固有文字列は各 `strings_<feature>.xml` に追加する。 |
+| `res/values/strings_components.xml` | Shared UI オーナーが所有。Extras / ProfileEdit 等が必要な文言は依頼する。 |
+| `res/drawable/ic_*.xml` | 機能固有アイコン（`ic_arcade.xml` / `ic_stat_notification.xml`）は各スライス、共通アイコン（`ic_attach.xml` / `ic_reply.xml` / `ic_bookmark*.xml` / `ic_favorite*.xml` / `ic_repeat.xml` 等）は Shared UI の所有。追加時は重複に注意する。 |
+| `docs/**`, `README.md`, `AGENTS.md`, `.opencode/**` | ドキュメント・設定は Integration が単独編集する（スクリーンショット `docs/screenshots/**` は QA / designer が更新する）。 |
 
-**インターフェース先行の原則:** 共有ファイルの変更が必要な場合は、先に DTO・API 拡張関数・Repository のシグネチャ・Route 名・文字列リソース名を確定し、機能スライスはその契約に向けて実装する。共有ファイル本体の変更は統合タスクに集約する。
+**インターフェース先行の原則:** 共有ファイルの変更が必要な場合は、先に DTO・API 拡張関数・Repository のシグネチャ・Route 名・文字列リソース名・WebView / Intent の extra 名・Manifest のコンポーネント名を確定し、機能スライスはその契約に向けて実装する。共有ファイル本体の変更は統合タスクに集約する。
 
 ## 並列化の進め方
 
 1. **調査を並列化する**  
    `explore`（コードベース調査）や `librarian`（外部ドキュメント・上流 API 確認）を同時起動し、担当スライスに関係する既存コード・API 仕様を先に把握する。読み取り専用エージェントは編集担当と並行して走らせてよい。
 2. **契約を先に確定する**  
-   実装前に DTO フィールド、`*Api.kt` の拡張関数シグネチャ、Repository の suspend 関数、`*Routes.kt` のルート名・引数、文字列リソース名を決める。契約が決まれば各スライスは独立に実装できる。
+   実装前に DTO フィールド、`*Api.kt` の拡張関数シグネチャ、Repository の suspend 関数、`*Routes.kt` のルート名・引数、文字列リソース名、`CrowdBackgroundController` / `SettingsRoutes` / `ScheduledRoutes` の定数、`GamePlayerScreen` の 4 引数シグネチャと JS ブリッジ契約、`TimelineViewModel` コンストラクタ、`VaultManager` / `VaultCrypto` の公開 API と AAD コンテキスト、`RecommendationMath` の関数契約を決める。契約が決まれば各スライスは独立に実装できる。
 3. **独立スライスを `general` サブエージェントで並列実装する**  
    各サブエージェントには「編集可パス」「編集禁止パス」「参照すべき契約・既存パターン」「検証コマンド」「報告形式」を明示し、互いに素なパスを割り当てる。
 4. **統合タスクを実行する**  
-   `AppContainer` / `FlaxiaNavHost.kt` / `strings.xml` の接続、依存関係の追加、ビルド確認を行う。依存関係は `taskwrite` のタスクグラフで管理する。
+   `AppContainer` / `FlaxiaNavHost.kt` / `MainActivity.kt` / `AndroidManifest.xml` / `strings.xml` の接続、依存関係の追加、ビルド確認を行う。依存関係は `taskwrite` のタスクグラフで管理する。
 5. **レビュー・セキュリティ・デザイン・QA を並列実行する**  
-   統合後、`reviewer`（差分レビュー）、`security`（秘密情報・権限・依存監査）、`designer`（UI 一貫性）、エミュレータ QA を必要に応じて同時に走らせる。
+   統合後、`reviewer`（差分レビュー）、`security`（秘密情報・権限・WebView / FGS 監査）、`designer`（UI 一貫性・ダークテーマ）、エミュレータ QA を必要に応じて同時に走らせる。
 6. **commit / push は統合担当のみ**  
    サブエージェントは commit / push しない。統合担当が変更ファイルを確認し、パスを明示してコミットする（`git add -A` は避ける）。push / GitHub 操作は人間の確認を経る。
 
-### タスクグラフのサンプル
+### タスクグラフのサンプル（MVP + 拡張フェーズ 1）
 
 `taskwrite` で以下のような依存関係を定義する（ID と依存関係の例）:
 
@@ -155,7 +196,7 @@ app/src/test/java/io/github/mikan256/flaxiapulse/
 | T1 | Core 基盤整備 | T0 | `data/api/FlaxiaApi.kt` エンジン部, `Json.kt`, `ApiException.kt`, `data/auth/**`, `repository/AuthCall.kt` |
 | T2 | Post data スライス | T1 | `PostModels.kt`, `PostApi.kt`, `PostRepository.kt` |
 | T3 | User data スライス | T1 | `UserModels.kt`, `UserApi.kt`, `UserRepository.kt` |
-| T4 | Auth / Account UI | T1 | `AuthModels.kt`, `AuthApi.kt`, `AuthRepository.kt`, `ui/account/**`, `AccountRoutes.kt`, `strings_account.xml` |
+| T4 | Auth / Account UI | T1 | `AuthModels.kt`, `AuthApi.kt`, `AuthRepository.kt`, `ui/account/**`, `strings_account.xml`（後に Settings UI へ置換。ProfileEdit のみ残る） |
 | T5 | Timeline UI | T2 | `ui/timeline/**`, `TimelineRoutes.kt`, `strings_timeline.xml` |
 | T6 | Thread UI | T2 | `ui/thread/**`, `ThreadRoutes.kt`, `strings_thread.xml` |
 | T7 | Profile UI | T2, T3 | `ui/profile/**`, `ProfileRoutes.kt`, `strings_profile.xml` |
@@ -177,7 +218,7 @@ T2,T3,T4,T5,T6,T7,T8,T9 ─▶ T10 ─┬─▶ T11
                                   └─▶ T12
 ```
 
-拡張フェーズの追加タスク例（MVP の T0–T12 の後に実行）:
+拡張フェーズ 1 の追加タスク例（MVP の T0–T12 の後に実行）:
 
 | ID | タスク | 依存先 | 所有 / 編集パス（例） |
 |---|---|---|---|
@@ -187,7 +228,7 @@ T2,T3,T4,T5,T6,T7,T8,T9 ─▶ T10 ─┬─▶ T11
 | T16 | Arcade スライス | T1 | `GameModels.kt`, `GameApi.kt`, `GameRepository.kt`, `ui/arcade/**`, `strings_arcade.xml`, `ic_arcade.xml`, `GameModelsTest.kt` |
 | T17 | Search スライス | T1 | `SearchModels.kt`, `SearchApi.kt`, `SearchRepository.kt`, `ui/search/**`, `strings_search.xml`, `SearchModelsTest.kt` |
 | T18 | Saved スライス | T13 | `ui/saved/**`, `strings_saved.xml` |
-| T19 | Notification / Push スライス | T1, T8 | `work/**`, `ui/notifications/**`（バックグラウンド通知トグル）, `strings_notifications.xml`, `ic_stat_notification.xml` |
+| T19 | Notification / Push スライス | T1, T8 | `work/**`, `ui/notifications/**`（当時はバックグラウンド通知トグルを含む。第 2 拡張で設定画面へ移動）, `strings_notifications.xml`, `ic_stat_notification.xml` |
 | T20 | Shared UI 拡張 | T0 | `ui/components/**`（PostCard の編集 / 削除・リアクション・投票・ゲーム）, `util/MediaUrls.kt`, `res/drawable/ic_attach.xml`, `strings_components.xml` |
 | T21 | Integration 拡張 | T13–T20 | `FlaxiaPulseApp.kt`（Game / Search Repository）, `FlaxiaNavHost.kt`（新ルート + 4 タブボトムバー）, `MainActivity.kt`（通知 extra）, `AndroidManifest.xml`（`POST_NOTIFICATIONS`）, `gradle/libs.versions.toml` / `app/build.gradle.kts`（WorkManager 2.12.0）, `strings.xml` |
 | T22 | QA / 検証 / スクリーンショット | T21 | `app/src/test/**`, `docs/screenshots/**`, `testDebugUnitTest` / `assembleDebug` / `assembleRelease` / エミュレータスモーク |
@@ -204,7 +245,65 @@ T13,T14,T15,T16,T17,T18,T19,T20 ─▶ T21 ─┬─▶ T22
                                          └─▶ T23
 ```
 
-T21 は T13〜T20 の完了を待ち、T22（QA）と T23（レビュー / セキュリティ）は並列実行できる。
+### 第 2 拡張フェーズ（M6）の追加タスク例（T24–T33）
+
+| ID | タスク | 依存先 | 所有 / 編集パス（例） |
+|---|---|---|---|
+| T24 | 契約確定・既存調査 2 | T23 | 読み取り専用。API 仕様（Flaxia+ / チャンク / リンクプレビュー / 通報 / バグ報告 / スタンプ / 称号 / 設定 / Crowd / SWF / マルチプレイ）と既存パターンの確認 |
+| T25 | Plus / メディアアップロード | T24 | `util/UploadLimits.kt`, `repository/MediaUploader.kt`, `UploadLimitsTest.kt`, `MediaUploaderTest.kt`。Timeline / Thread ViewModel の呼び出し更新は Timeline / Thread オーナーへ依頼 |
+| T26 | Extras data + UI | T24, T9 | `ExtrasModels.kt`, `ExtrasApi.kt`, `ExtrasRepository.kt`, `ExtrasModelsTest.kt`, `ui/components/PostExtras.kt`, `util/LinkText.kt`, `LinkTextTest.kt`, `MediaUrlsResolveTest.kt`。`PostCard.kt` / `MediaUrls.resolveUrl` / `strings_components.xml` の追加は Shared UI へ依頼 |
+| T27 | ProfileEdit 拡張（称号 / 色 / ヘッダー） | T24, T14, T25 | `UserModels.kt`（`Title` 等）, `UserApi.kt`（`getMyTitles` / `equipTitle` / `buildEquipTitleJson` / `updateProfileMultipart`）, `UserRepository.kt`, `UserTitlesModelsTest.kt`, `UserProfileModelsTest.kt`, `ui/account/**`, `strings_account.xml`, `util/NameColors.kt`, `NameColorsTest.kt` |
+| T28 | Settings / Auth UI / テーマ + BugReport / Stamp UI | T24, T26, T27 | `data/preferences/AppPreferences.kt`, `AuthModels.kt`, `AuthApi.kt`, `AuthRepository.kt`, `ui/settings/**`（Settings / BugReportDialog / StampSettingsSection）, `strings_settings.xml`, `strings_extras_settings.xml`。`strings_account.xml` の変更は T27 と調整 |
+| T29 | Crowd スライス + 同意シート | T24, T28 | `crowd/**`, `ui/crowd/**`, `strings_crowd.xml`。Manifest / MainActivity / SettingsScreen への接続は Integration / Settings と調整 |
+| T30 | Player 改善（SWF / フォーカス） | T24, T16 | `ui/arcade/**`（GamePlayerScreen / GamePlayerViewModel / ArcadeRoutes）, `strings_arcade.xml`。当時のマルチプレイ専用画面は M7 で削除済み（現状はサンドボックス連携ハンドオフのみ） |
+| T31 | Integration 2 | T25–T30 | `FlaxiaPulseApp.kt`（AppPreferences / ExtrasRepository、M7 で Recommendation / Vault を追加）, `ui/navigation/FlaxiaNavHost.kt`（settings / account/edit / game 接続 + 4 タブ 設定、旧 multiplayer ルートは M7 で削除）, `MainActivity.kt`（テーマ購読 / open_settings / auth）, `AndroidManifest.xml`（FGS 権限 / `CrowdBackgroundService` specialUse / property）, `res/values/strings.xml`（`nav_settings`）, `ui/theme/**` が必要なら調整 |
+| T32 | QA / ドキュメント / スクリーンショット | T31 | `app/src/test/**`, `docs/**`, `README.md`, `AGENTS.md`, `docs/screenshots/**`, `testDebugUnitTest` / `assembleDebug` / `assembleRelease` / `lintDebug` / エミュレータスモーク |
+| T33 | レビュー / セキュリティ監査 2 | T31 | 読み取り専用（`reviewer` / `security`、T32 と並列可。WebView Cookie 同期 / CSP 除去 / FGS / 権限 / 秘密情報を重点確認） |
+
+```text
+T24 ─┬─▶ T25 ─┬─▶ T28 ─▶ T29 ─┐
+     │        │               │
+     ├─▶ T26 ─┤               │
+     │        │               │
+     ├─▶ T27 ─┘               │
+     ├─▶ T30 ◀─ T16           │
+     │                        ▼
+     └──────────────────────▶ T31 ─┬─▶ T32
+                                   └─▶ T33
+```
+
+T31 は T25〜T30 の完了を待ち、T32（QA / ドキュメント）と T33（レビュー / セキュリティ）は並列実行できる。
+
+### 第 3 拡張（M7: Vault / 推薦 / 予約投稿 / アーケード刷新 / マルチプレイハンドオフ）
+
+| ID | タスク | 依存先 | 所有 / 編集パス（例） |
+|---|---|---|---|
+| T34 | 契約確定・既存調査 3 | T33 | 読み取り専用。Vault 暗号（Web 互換プリミティブ）、`/api/vault/*`、`/api/posts/recommended`、`/api/recommendations/profile-sources`、`/api/posts/scheduled`、`/api/posts/:id/publish-now`、アーケード `recommended` / 縦スワイプフィード、サンドボックス JS ブリッジの仕様確認 |
+| T35 | Vault 暗号 + VaultManager + data | T34 | `data/api/VaultModels.kt`, `VaultApi.kt`, `data/vault/VaultCrypto.kt`, `VaultManager.kt`, `repository/VaultRepository.kt`, `data/vault/*Test.kt`（`VaultCryptoTest`, `VaultManagerDraftTest`, `VaultManagerRecommendationTest`） |
+| T36 | Recommendation data + math | T34 | `data/api/RecommendationModels.kt`, `RecommendationApi.kt`, `repository/RecommendationRepository.kt`, `util/RecommendationMath.kt`, `RecommendationModelsTest.kt`, `RecommendationMathTest.kt` |
+| T37 | Scheduled time + Post data 予約投稿 | T34 | `util/ScheduledTime.kt`, `PostModels.kt` / `PostApi.kt` / `PostRepository.kt` の予約投稿部分, `ScheduledTimeTest.kt`, `ScheduledPostModelsTest.kt` |
+| T38 | Scheduled UI | T37 | `ui/scheduled/**`（`ScheduledScreen`, `ScheduledViewModel`, `ScheduledRoutes`）, `strings_scheduled.xml` |
+| T39 | Timeline UI 拡張（3 タブ / おすすめ / 下書き / 予約投稿 UI） | T34, T35, T36, T37 | `ui/timeline/**`（`TimelineScreen`, `TimelineViewModel`, `TimelineRoutes`, `TimelineDraftsPanel`）, `strings_timeline.xml`。`TimelineViewModel` コンストラクタ更新 |
+| T40 | Settings / Vault UI | T34, T35 | `ui/settings/VaultSettingsSection.kt`, `SettingsScreen` への埋め込み, `strings_vault.xml` |
+| T41 | Arcade 縦スワイプフィード刷新 | T34 | `ui/arcade/ArcadeScreen.kt`, `ArcadeViewModel.kt`, `ArcadeRoutes.kt`, `data/api/GameApi.kt` / `GameModels.kt`（必要なら）, `data/repository/GameRepository.kt`, `strings_arcade.xml`。`ArcadeViewModel.factory(gameRepository, postRepository, authRepository)` |
+| T42 | Multiplayer handoff（専用 UI 削除 + GamePlayer JS ブリッジ） | T34, T41 | `ui/arcade/GamePlayerScreen.kt`（`FlaxiaAndroidMultiplayer` / `MULTIPLAYER_BRIDGE_JS` / Web モード / Cookie 同期・削除）, `strings_arcade.xml`。`ui/multiplayer/**` と `strings_multiplayer.xml` は削除 |
+| T43 | Integration 3 | T35–T42 | `FlaxiaPulseApp.kt`（`recommendationRepository` / `vaultRepository` / `vaultManager`、認証購読によるロック）, `ui/navigation/FlaxiaNavHost.kt`（`scheduled` 接続、`multiplayer/{postId}` 削除、`TimelineViewModel` / `ArcadeViewModel` / `GamePlayerScreen` の新シグネチャ接続）, `res/values/strings.xml`（必要なら）, Manifest（権限追加なし） |
+| T44 | QA / ドキュメント / スクリーンショット 3 | T43 | `app/src/test/**`, `docs/**`, `README.md`, `AGENTS.md`, `docs/screenshots/**`, `testDebugUnitTest` / `assembleDebug` / `assembleRelease` / `lintDebug` / エミュレータスモーク |
+| T45 | レビュー / セキュリティ監査 3 | T43 | 読み取り専用（`reviewer` / `security`、T44 と並列可。Vault 鍵・パスワード・フレーズ・ペイロードの非ログ / 非永続、推薦プロファイルローカル保持、Cookie 同期 / クリーンアップ、JS ブリッジ 1 回制限、予約投稿検証を重点確認） |
+
+```text
+T34 ─┬─▶ T35 ─┬─▶ T40 ─┐
+     │        │         │
+     ├─▶ T36 ─┼─▶ T39 ◀─┼─ T37 ─▶ T38 ─┐
+     │        │         │                │
+     ├─▶ T37 ─┘         │                │
+     ├─▶ T41 ─▶ T42 ────┤                │
+     │                  ▼                ▼
+     └────────────────────────────────▶ T43 ─┬─▶ T44
+                                              └─▶ T45
+```
+
+T43 は T35〜T42 の完了を待ち、T44（QA / ドキュメント）と T45（レビュー / セキュリティ）は並列実行できる。
 
 ## サブエージェント依頼テンプレート
 
@@ -238,7 +337,8 @@ T21 は T13〜T20 の完了を待ち、T22（QA）と T23（レビュー / セ�
 - 他の並列エージェントのファイルに触れない。共有ファイルに変更が必要なら、編集せず必要内容を報告する。
 - 全面フォーマット変更や無関係なリファクタリングをしない。
 - 新しい依存が必要なら追加せず、`libs.versions.toml` 追加案と理由を報告する。
-- 秘密情報（Cookie、verifier、session 等）をログ・UI・テスト出力に含めない。
+- 秘密情報（Cookie、verifier、session、WebView に同期するセッション値等）をログ・UI・テスト出力に含めない。添付バイナリやアップロード URL もログ出力しない。
+- プレサインドストレージへの PUT を `authedCall` でラップしない。WebView の許可リスト・Cookie クリーンアップ・`allowFileAccess=false` を維持する。
 
 ### 検証コマンド
 export ANDROID_HOME=/home/mikan/Android/Sdk
@@ -264,32 +364,57 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 ### 便利な応用
 
 - **読み取り専用の並列調査**: 実装サブエージェントを待たずに `explore` で関連コードを、`librarian` で上流 API ドキュメントを同時に調べる。
-- **実装とレビューの並列化**: T11（テスト・ビルド）と T12（`reviewer` / `security`）を同じ統合結果に対して同時実行する。
-- **デザイン並列**: 画面変更時は `designer` に UI 一貫性・アクセシビリティ・ダークテーマを別軸で確認させる。
+- **実装とレビューの並列化**: T11 / T22 / T32 / T44（テスト・ビルド）と T12 / T23 / T33 / T45（`reviewer` / `security`）を同じ統合結果に対して同時実行する。
+- **デザイン並列**: 画面変更時は `designer` に UI 一貫性・アクセシビリティ・ダークテーマ・スクリーンショット更新を別軸で確認させる。
 - 読み取り専用エージェントには編集禁止を明示し、出力は「結論・該当ファイル・行番号・リスク」に絞らせる。
 
 ## 検証戦略
 
 1. **スライス単位**: 担当スライス完了時に `./gradlew testDebugUnitTest` と必要に応じて `./gradlew compileDebugKotlin`（または `assembleDebug`）でコンパイルとテストを確認する。他スライス未完了で全体がコンパイルできない場合は、その事実と依存先を報告する。
-2. **統合後**: `./gradlew testDebugUnitTest assembleDebug assembleRelease` を実行し、必要なら `./gradlew lintDebug` も実行する。R8 有効のリリースビルドが通ることを確認する。WorkManager 追加後はリリースビルドのサイズと R8 設定も確認する。
-3. **エミュレータ / 実機スモーク**: タイムライン表示、4 タブボトムバー（ホーム / アーケード / 通知 / アカウント）、アーケード一覧とゲームプレイヤー（WebView / 戻る / フルスクリーン）、スレッド、添付付き投稿 / 返信、編集 / 削除、各トグル、絵文字リアクション、アンケート投票、検索（4 タブ）、ブックマーク / Fresh 一覧、プロフィール、プロフィール編集 / アバター、通知、バックグラウンド通知トグルと権限要求（Android 13+）、通知タップで通知タブ遷移、アカウント / ログイン導線、ダーク / ライトテーマを確認する。スクリーンショットは `docs/screenshots/` に配置する（QA が所有）。
+2. **統合後**: `./gradlew testDebugUnitTest assembleDebug assembleRelease` を実行し、必要なら `./gradlew lintDebug` も実行する。R8 有効のリリースビルドが通ることを確認する。テスト件数などの変動する数値はドキュメントに固定せず「JVM 単体テスト群」と記載する。
+3. **エミュレータ / 実機スモーク**: タイムライン 3 タブ表示（おすすめ / フォロー中 / 全体、既定おすすめ）とおすすめのログイン / Vault 解除 / ロック中 / 未ログイン各フォールバック、4 タブボトムバー（ホーム / アーケード / 通知 / 設定）、設定タブのログイン / 新規登録 / プロフィールカード / ログアウト、予約投稿一覧導線、テーマ 3 択と永続化、Vault セクション（未ログイン案内 / 状態 / パスワード・リカバリーフレーズ解除 / ロック / ログアウトでロック）、コンポーザーの下書き保存 / 下書きパネル（読み込み / 削除 / すべて削除 / 最大 20 件 / ロック中の設定案内）、予約投稿（ピッカー / 検証 / 予約投稿しました / 一覧 / 今すぐ公開 / 削除）、アーケード縦スワイプフィード（ログイン中 recommended / 未ログイン shuffle、Fresh / コメント / Bookmark / 共有、先読み / 終端）、ゲームプレイヤー（サンドボックス フォーカスモード / レガシー SWF の Ruffle / 戻る / フルスクリーン / エラーオーバーレイ / JS ブリッジからのマルチプレイハンドオフ: 未ログイン案内 / ログイン後公式 `https://flaxia.app/arcade/<postId>` / Web モードバナー / 終了時 Cookie 破棄）、スレッド、添付付き投稿 / 返信（Free / Flaxia+ 上限、25MB 超チャンク）、編集 / 削除、各トグル、絵文字 / カスタムスタンプリアクション、アンケート投票、リンクプレビュー、通報（DMCA）、検索（4 タブ）、ブックマーク / Fresh 一覧、プロフィール（ヘッダーカバー）、プロフィール編集（ヘッダー / 表示名色 / 称号 / アバター）、通知、設定のバックグラウンド通知トグルと権限要求（Android 13+）、通知タップで通知タブ遷移、カスタムスタンプ管理、バグ報告、Crowd 同意シート / バックグラウンド実行 / 通知タップで設定タブ遷移、ダーク / ライトテーマを確認する。スクリーンショットは `docs/screenshots/` に配置する（QA / designer が所有）。
 4. **競合・ブロック時の対応**:
    - 共有ファイルの変更が必要になったら、自分で編集せず `NEED MORE` / `ESCALATE` で統合担当に依頼する。
    - 他スライスとの契約不一致やビルド失敗が他スライス起因なら、`taskwrite` で該当タスクを `blocked` にし、`reason` に原因と依存先を記録する。
    - 統合担当はタスクグラフを更新し、依存関係を解消してから並列タスクを再開する。
    - 競合が起きたファイルは統合担当が一方の変更を取り込み、必要なら契約を見直してから再実行する。
 
+### スクリーンショット一覧（`docs/screenshots/`）
+
+- `timeline-light.png` / `timeline-dark.png`（タイムラインのライト / ダーク）
+- `thread-light.png`（スレッド）
+- `profile-light.png`（プロフィール）
+- `notifications-light.png`（通知）
+- `search-light.png`（検索）
+- `arcade-light.png`（アーケード）
+- `game-light.png`（ゲームプレイヤー）
+- `game-swf-light.png`（レガシー SWF ゲームプレイヤー）
+- `settings-light.png`（設定 / ログイン未ログイン）
+- `stamp-picker.png`（カスタムスタンプピッカー）
+- 旧アカウント画面 / マルチプレイ専用画面のスクリーンショットは廃止・削除済み（`settings-light.png` / サンドボックス連携マルチプレイのスクリーンショットへ置換）。
+
 ## アンチパターン
 
 - 巨大な god file への追記（`FlaxiaApi.kt` へのエンドポイント追加、全機能を抱える単一リポジトリの復活）。
 - 他スライスのファイル編集、並列エージェントの作業中ファイルへの越境編集。
-- 共有ファイル（`FlaxiaNavHost.kt`、`FlaxiaPulseApp.kt`、`strings.xml`、`libs.versions.toml` 等）の同時編集。
+- 共有ファイル（`FlaxiaNavHost.kt`、`FlaxiaPulseApp.kt`、`MainActivity.kt`、`AndroidManifest.xml`、`strings.xml`、`libs.versions.toml` 等）の同時編集。
 - 全面フォーマット変更や無関係なリファクタリングによる差分の肥大化。
 - 依存の無断追加（`libs.versions.toml` / `build.gradle.kts` の独断変更）。
 - テスト・ビルド未実行のまま「完了」報告。
-- 秘密情報（Cookie、PKCE verifier、session、パスワード）のログ・UI・テスト出力への露出。添付バイナリやアップロード URL のログ出力も行わない。
-- WebView で任意 URL を開く、非公開投稿をゲームプレイヤーに渡す、ファイルアクセスを有効にする（ゲームプレイヤーは `sandbox.flaxia.app` ローダーとホスト許可リストに限定する）。
-- 添付を prepare / PUT / commit の順序を守らず送信する、`attachments[].key` の代わりに `r2_key` を送る、クライアント上限（4 件 / 25MB / アバター 5MB）を無視する。
+- 秘密情報（Cookie、PKCE verifier、session、WebView に同期するセッション値、パスワード）のログ・UI・テスト出力への露出。添付バイナリやアップロード URL のログ出力も行わない。
+- WebView で任意 URL を開く、非公開投稿をゲームプレイヤーに渡す、`allowFileAccess` / `allowContentAccess` を有効にする、許可リスト外のホストをアプリ内表示する（ゲームプレイヤーは `sandbox.flaxia.app` / `flaxia.app` ローダー、公式アーケードへのマルチプレイハンドオフと Crowd は `flaxia.app` に限定）。
+- SWF の main-frame 以外で CSP を除去する、SWF 取得クライアントにセッション CookieJar を付ける、Ruffle の `preferredRenderer` を外す（wgpu-webgl で一部端末が落ちる）。
+- プレサインドストレージ PUT を `authedCall` でラップする（ストレージ 401 でログアウトする）／prepare / commit を `authedCall` なしで呼ぶ。
+- 誤った旧 Flaxia+ アップロード上限（4 件 / 25MB 固定など）を残す（正しくは Flaxia+ 32 件 / 128MB / 合計 256MB。Free 4 件 / 25MB / 合計 50MB）。
+- 添付を prepare / PUT（またはチャンク PUT + finalize）/ commit の順序を守らず送信する、`attachments[].key` の代わりに `r2_key` を送る、上限・MIME をクライアントで検証しない、上限付き読み込み（`BoundedRead`）を使わない。
+- Flaxia Crowd を UI から直接 Service / Notification / SharedPreferences で操作する（`CrowdBackgroundController` 経由にする）、公式同意確認なしで `background_enabled` を立てる、常駐通知の停止アクション / 開示文を省く、`foregroundServiceType` / property を Manifest から外す。
+- バグ報告を公開同意・スクリーンショット公開同意なしで送信する、スクリーンショット / スタンプ / ヘッダー / アバターを 5MB 上限なしで読み込む。
+- 自分の投稿を通報可能にする、著作権カテゴリで DMCA 項目を検証しない。
+- ネイティブのマルチプレイ WS / ロビーを実装しようとする（現状はサンドボックス JS ブリッジから公式 Web へのハンドオフがスコープ。専用 `MultiplayerScreen` / `MultiplayerRoutes` は復活させない）。称号の獲得 / 解放はクライアントで偽装する（所有済み称号のみ選択）。
+- Vault の VK / KEK / パスワード / リカバリーフレーズ / 平文ペイロードをログ・UI・テスト出力に出す、`SharedPreferences` 等へ VK を永続化する、ロック時にゼロ化しない、AAD コンテキストやワイヤー形式 `base64(iv).base64(ciphertext)` を Web 互換から外す、BIP-39 ワードリストを独自導入する（語数チェックのみでよい）。
+- 推薦プロファイルベクトルをサーバーへ送る / ログに出す、Vault ロック解除なしでプロファイル再構築する、クライアントランキングの失敗でフィード全体をエラー表示する（サーバー順へフォールバックする）。
+- 予約投稿の日時を手組み文字列で送る、厳格 ISO 8601 / 明示オフセット / 未来 / 最大 365 日先 / 妥当な暦日の検証を省く、予約投稿作成後にタイムラインを即時更新する（一覧のみ）、編集 / 再スケジュール API を捏造する。
+- サンドボックス連携マルチプレイの JS ブリッジをページ読み込みごとに複数回発火させる、Web モードでフォーカス / SWF JS を注入する、破棄時にセッション Cookie を削除しない、セッション値をログに出す。
 - サブエージェントによる commit / push、`git add -A` でのステージング。
 
 ## 将来の選択肢

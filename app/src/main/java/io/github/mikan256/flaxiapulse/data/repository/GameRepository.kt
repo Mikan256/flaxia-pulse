@@ -11,6 +11,14 @@ class GameRepository(private val api: FlaxiaApi) {
         offset: Int? = null,
         token: String? = null,
         cursor: String? = null,
+        recommended: Boolean = false,
     ): ArcadeGamePage =
-        api.getGames(shuffle = shuffle, limit = limit, offset = offset, token = token, cursor = cursor)
+        api.getGames(
+            shuffle = shuffle,
+            limit = limit,
+            offset = offset,
+            token = token,
+            cursor = cursor,
+            recommended = recommended,
+        )
 }

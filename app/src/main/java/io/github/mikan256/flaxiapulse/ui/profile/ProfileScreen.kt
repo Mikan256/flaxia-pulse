@@ -2,6 +2,7 @@ package io.github.mikan256.flaxiapulse.ui.profile
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +11,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -44,17 +47,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.EndOfListText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
 import io.github.mikan256.flaxiapulse.ui.components.InlineError
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
@@ -82,12 +92,15 @@ fun ProfileScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         text = user?.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
                             ?: stringResource(R.string.profile_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                     )
                 },
                 navigationIcon = {
@@ -95,6 +108,7 @@ fun ProfileScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 },
@@ -161,6 +175,35 @@ private fun ProfileContent(
     ) {
         item(key = "header") {
             Column {
+                if (!user.headerKey.isNullOrBlank()) {
+                    AsyncImage(
+                        model = MediaUrls.headerUrl(user.headerKey),
+                        contentDescription = stringResource(R.string.profile_header_content_description),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(168.dp)
+                            .clip(
+                                RoundedCornerShape(
+                                    bottomStart = 20.dp,
+                                    bottomEnd = 20.dp,
+                                ),
+                            ),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(104.dp)
+                            .clip(
+                                RoundedCornerShape(
+                                    bottomStart = 20.dp,
+                                    bottomEnd = 20.dp,
+                                ),
+                            )
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                    )
+                }
                 ProfileHeader(
                     user = user,
                     uiState = uiState,
@@ -177,7 +220,11 @@ private fun ProfileContent(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 3.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         } else if (uiState.postsError != null && uiState.posts.isEmpty()) {
@@ -200,7 +247,10 @@ private fun ProfileContent(
                     text = stringResource(R.string.profile_posts_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 40.dp),
                 )
             }
         } else {
@@ -254,7 +304,11 @@ private fun ProfileContent(
                             .padding(16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             } else if (uiState.loadMoreError != null) {
@@ -273,7 +327,7 @@ private fun ProfileContent(
                 }
             } else if (uiState.endReached && uiState.posts.isNotEmpty()) {
                 item(key = "end") {
-                    EndOfListText(modifier = Modifier.fillMaxWidth())
+                    EndOfListText()
                 }
             }
         }
@@ -309,7 +363,12 @@ private fun EditPostDialog(
     var text by remember(post.id) { mutableStateOf(post.text) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.action_edit)) },
+        title = {
+            Text(
+                text = stringResource(R.string.action_edit),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
         text = {
             Column {
                 OutlinedTextField(
@@ -318,17 +377,19 @@ private fun EditPostDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 120.dp),
+                    shape = FlaxiaInputShape,
                     isError = text.length > PostText.MAX_LENGTH,
                     maxLines = 8,
                 )
-                Spacer(Modifier.size(4.dp))
+                Spacer(Modifier.height(6.dp))
                 CounterText(count = text.length, max = PostText.MAX_LENGTH)
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onSave(text) },
                 enabled = PostText.isValid(text),
+                shape = FlaxiaPillShape,
             ) {
                 Text(stringResource(R.string.profile_save))
             }
@@ -338,6 +399,8 @@ private fun EditPostDialog(
                 Text(stringResource(R.string.profile_cancel))
             }
         },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
     )
 }
 
@@ -348,7 +411,12 @@ private fun DeletePostDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.profile_delete_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.profile_delete_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
         text = { Text(stringResource(R.string.profile_delete_message)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
@@ -363,6 +431,8 @@ private fun DeletePostDialog(
                 Text(stringResource(R.string.profile_cancel))
             }
         },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
     )
 }
 
@@ -375,14 +445,14 @@ private fun ProfileHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             UserAvatar(
                 avatarKey = user.avatarKey,
                 username = user.username,
                 displayName = user.displayName,
-                size = 72.dp,
+                size = 76.dp,
             )
             Spacer(Modifier.size(16.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -395,7 +465,7 @@ private fun ProfileHeader(
                     titleNameJa = user.titleNameJa,
                     nameStyle = MaterialTheme.typography.titleMedium,
                 )
-                Spacer(Modifier.size(2.dp))
+                Spacer(Modifier.size(4.dp))
                 Text(
                     text = "@${user.username}",
                     style = MaterialTheme.typography.bodySmall,
@@ -404,7 +474,7 @@ private fun ProfileHeader(
             }
         }
         if (!user.bio.isNullOrBlank()) {
-            Spacer(Modifier.size(10.dp))
+            Spacer(Modifier.size(14.dp))
             Text(
                 text = user.bio,
                 style = MaterialTheme.typography.bodyMedium,
@@ -412,7 +482,7 @@ private fun ProfileHeader(
             )
         }
         if (user.frozen == true) {
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(10.dp))
             Text(
                 text = buildString {
                     append("このアカウントは凍結されています")
@@ -426,8 +496,8 @@ private fun ProfileHeader(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Spacer(Modifier.size(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Spacer(Modifier.size(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Text(
                 text = stringResource(R.string.following_count_format, user.followingCount),
                 style = MaterialTheme.typography.labelMedium,
@@ -447,15 +517,21 @@ private fun ProfileHeader(
         val isSelf = uiState.currentUsername != null &&
             uiState.currentUsername.equals(user.username, ignoreCase = true)
         if (!isSelf && user.username.isNotBlank()) {
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.size(16.dp))
             if (uiState.isFollowing) {
                 OutlinedButton(
                     onClick = onToggleFollow,
                     enabled = !uiState.followSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp),
                 ) {
                     if (uiState.followSubmitting) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
                     } else {
                         Text(stringResource(R.string.action_following), fontWeight = FontWeight.Medium)
                     }
@@ -464,7 +540,10 @@ private fun ProfileHeader(
                 Button(
                     onClick = onToggleFollow,
                     enabled = !uiState.followSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp),
                 ) {
                     if (uiState.followSubmitting) {
                         CircularProgressIndicator(

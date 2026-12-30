@@ -4,7 +4,7 @@
 
 ## リポジトリの目的
 
-Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Android クライアントです。Kotlin + Jetpack Compose で実装し、単一モジュール `app` で構成します。MVP に加えて拡張フェーズまで実装済みです。対象は、タイムライン（Global / Following）、スレッドと返信、ログイン / ログアウト、テキスト投稿（200 文字以内）とテキスト返信、メディア添付（投稿最大 4 件 / 各 25MB、返信 1 件）、投稿の編集 / 削除、Fresh / Reload / Bookmark トグル、絵文字リアクション（プリセット 16 種）、アンケート投票（単一選択）、ユーザープロフィールとフォロー / フォロー解除、プロフィール編集（表示名 / 自己紹介）とアバター更新、検索（投稿 / ユーザー / タグ / ゲーム）、ブックマーク / Fresh 一覧、アーケード / ゲームプレイヤー（WebView）、通知一覧、バックグラウンドのローカル通知（WorkManager 15 分間隔）です。Flaxia Mail（E2EE Vault のパスワード由来 KEK が必要なためスキップ）、DM（上流で削除済み）、FCM による真のプッシュ通知は未実装です（プッシュは WorkManager ポーリングで代替）。
+Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Android クライアントです。Kotlin + Jetpack Compose で実装し、単一モジュール `app` で構成します。MVP・拡張フェーズ、第 2 拡張フェーズ（M6）、第 3 拡張（M7）まで実装済みです。対象は、タイムライン（おすすめ / フォロー中 / 全体の 3 タブ。おすすめは Vault の推薦プロファイル + 端末内ランキング、未ログイン / ロック中はサーバー順）、Vault（ロック解除 / ロック、暗号化下書き（保存上限 20 件、visibility `public` 固定、非 public は読み込み不可））、予約投稿（作成・一覧・今すぐ公開・削除）、スレッドと返信、ログイン / ログアウト、テキスト投稿（200 文字以内）とテキスト返信、メディア添付（Flaxia+ 判定つき、Free 最大 4 件 / 各 25MB / 合計 50MB、Flaxia+ 最大 32 件 / 各 128MB / 合計 256MB、25MB 超は 16MB パートのチャンクアップロード、返信 1 件、アバター 5MB）、投稿の編集 / 削除、Fresh / Reload / Bookmark トグル、絵文字リアクション（プリセット 16 種）+ カスタムスタンプの送信・表示・管理、アンケート投票（単一選択）、リンクプレビュー、通報（DMCA 対応）、バグ報告、プロフィールとフォロー / フォロー解除、プロフィール編集（表示名 / 自己紹介 / アバター / ヘッダー画像 / Flaxia+ 限定表示名色 / 所有称号の装備）、検索（投稿 / ユーザー / タグ / ゲーム）、ブックマーク / Fresh 一覧、アーケード（本家風の全画面縦スワイプフィード + Fresh / コメント / Bookmark / 共有）/ ゲームプレイヤー（WebView。レガシー SWF とサンドボックス zip / HTML 等、サンドボックス JS ブリッジからの公式 Web マルチプレイハンドオフ）、設定タブ（アカウント / 予約投稿 / 表示テーマ永続化 / 通知 / Vault / カスタムスタンプ / Flaxia Crowd / サポート / アプリ情報）、通知一覧、バックグラウンドのローカル通知（WorkManager 15 分間隔）、Flaxia Crowd のオプトイン・バックグラウンド参加（フォアグラウンドサービス）です。Flaxia Mail（E2EE Vault のパスワード由来 KEK が必要なためスキップ）、DM（上流で削除済み）、FCM による真のプッシュ通知、ネイティブのマルチプレイ WS / ロビー（公式 Web へのハンドオフで代替）、Vault の有効化 / プロビジョニング / 鍵ローテーション / リカバリーフレーズ生成 / デバイス鍵 / QR ペアリング（公式 Web で実施）、称号の獲得 / 解放、予約投稿の編集 / 再スケジュールは未実装です（プッシュは WorkManager ポーリングで代替）。
 
 実装計画の詳細は [docs/PLAN.md](docs/PLAN.md) を参照してください。
 
@@ -15,7 +15,7 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Androi
 - **作業開始前に担当スライスと編集禁止パスを明記する。** 機能スライス外のファイルは編集しない。
 - **共有ファイルは統合担当のみが編集する。** 対象: `FlaxiaPulseApp.kt`（`AppContainer`）、`MainActivity.kt`、`ui/navigation/FlaxiaNavHost.kt`、`data/api/FlaxiaApi.kt`（エンジン部）、`gradle/libs.versions.toml`、`app/build.gradle.kts`、`AndroidManifest.xml`、`proguard-rules.pro`、`ui/theme/**`、`res/values/strings.xml`、`README.md`、`docs/**`、`AGENTS.md`、`.opencode/**`。
 - **インターフェース（DTO・API 拡張シグネチャ・Repository・Route 名・文字列名）を先行して確定する。** 機能スライスはその契約に向けて互いに素なパスで並列実装する。
-- **依存関係は `taskwrite` のタスクグラフで管理する。** 契約確定 → Core 基盤 → 各機能スライス → 統合（AppContainer / NavHost / strings）→ 検証・レビュー・QA の順に依存を定義する。
+- **依存関係は `taskwrite` のタスクグラフで管理する。** 契約確定 → Core 基盤 → 各機能スライス → 統合（AppContainer / NavHost / strings / Manifest）→ 検証・レビュー・QA の順に依存を定義する。
 - **commit / push は統合担当のみ。** サブエージェントは commit / push せず、変更を作業ツリーに残して報告する。
 - 詳細な所有権マップ、依頼テンプレート、タスクグラフ例は [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md) を参照。
 
@@ -33,6 +33,8 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Androi
 | kotlinx.serialization | 1.13.0 |
 | Coil | 3.7.0 |
 | WorkManager | 2.12.0（`work-runtime-ktx`。15 分間隔のローカル通知ポーリング。FCM なし） |
+| WebView | Android WebView（ゲームプレイヤー / サンドボックス連携マルチプレイ / Crowd 同意シート / Crowd バックグラウンドサービス） |
+| バックグラウンド実行 | WorkManager（通知ポーリング）+ Foreground Service（Flaxia Crowd、`foregroundServiceType="specialUse"`） |
 | UI アーキテクチャ | ViewModel + StateFlow（immutable な UiState） |
 | パッケージ名 | `io.github.mikan256.flaxiapulse` |
 
@@ -41,8 +43,9 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Androi
 - DI フレームワーク（Hilt / Koin 等）は導入せず、`FlaxiaPulseApp` / 手動の `AppContainer` で組み立てます。
 - `buildFeatures.buildConfig = true` で `BuildConfig.VERSION_NAME` を生成し、`User-Agent: FlaxiaPulse/<versionName>` に使用します。
 - リリースビルドは R8 有効（`isMinifyEnabled = true`、`isShrinkResources = true`、`proguard-rules.pro`）。署名未設定のため unsigned APK が出力されます。
-- WorkManager はバックグラウンド通知ポーリング専用に使用し、Firebase / FCM は導入しません。Retrofit / Hilt / Koin / Room も使いません。
-- 権限は `INTERNET` と `POST_NOTIFICATIONS`（Android 13 以降で通知有効化時に実行時要求）のみです。ファイル選択はシステムピッカーを使い、ストレージ権限は要求しません。
+- WorkManager はバックグラウンド通知ポーリング専用に使用し、Firebase / FCM は導入しません。Flaxia Crowd のバックグラウンド参加はフォアグラウンドサービス（`CrowdBackgroundService`）で行います。Retrofit / Hilt / Koin / Room も使いません。
+- 権限は `INTERNET`、`POST_NOTIFICATIONS`（Android 13 以降で通知有効化時に実行時要求）、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`WAKE_LOCK`（Flaxia Crowd のバックグラウンド実行）です。ファイル選択はシステムピッカーを使い、ストレージ権限は要求しません。
+- 永続設定は `MODE_PRIVATE` の `SharedPreferences`（`flaxia_app_prefs` テーマ、`flaxia_crowd_prefs` Crowd、`flaxia_push_prefs` 通知ポーリング、`flaxia_cookies` Cookie、`flaxia_auth` PKCE 一時値）で保持します。
 
 ## ビルド環境
 
@@ -71,26 +74,33 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 - ネットワークは OkHttp + kotlinx.serialization（`Json { ignoreUnknownKeys = true; explicitNulls = false }` を基本）で行う。API レスポンス DTO と UI モデルは分離し、未知フィールドや欠損フィールドで落ちないようにデフォルト値を持たせる。
 - 画像表示は Coil 3（`AsyncImage` / `SubcomposeAsyncImage`）を使う。
 - パッケージ構成（機能スライス構成）:
-  - `FlaxiaPulseApp.kt` / `MainActivity.kt` — `Application` + `AppContainer`、ディープリンク受信、通知タップ（`EXTRA_OPEN_NOTIFICATIONS`）処理（統合担当）。
-  - `data/api` — `FlaxiaApi.kt`（HTTP エンジン）、`Json.kt`（`FlaxiaJson` 設定・共有シリアライザ `HashtagsSerializer`）、`ApiException.kt`、domain 別モデル（`PostModels.kt` / `UserModels.kt` / `NotificationModels.kt` / `AuthModels.kt` / `GameModels.kt` / `SearchModels.kt`）、domain 別 API 拡張（`PostApi.kt` / `UserApi.kt` / `NotificationApi.kt` / `AuthApi.kt` / `GameApi.kt` / `SearchApi.kt`）。エンドポイントは `FlaxiaApi.kt` 本体ではなく拡張ファイルに追加する。
-  - `data/auth` — `Pkce.kt`、`AuthState.kt`、`CookieStore.kt`、`AuthManager.kt`。
-  - `data/repository` — `AuthCall.kt`（`authedCall(authManager)`。`sessionVersion` と stale 401 ガードを集約）、`AuthRepository.kt`、`PostRepository.kt`、`UserRepository.kt`、`NotificationRepository.kt`、`GameRepository.kt`、`SearchRepository.kt`。
-  - `ui/<feature>` — 機能スライスごとに画面・`XxxViewModel.kt`・`XxxRoutes.kt` を配置する（`timeline` / `thread` / `profile` / `notifications` / `account`（`ProfileEditScreen` / `ProfileEditViewModel` 含む）/ `arcade`（`GamePlayerScreen` 含む）/ `search` / `saved`）。
-  - ルート定義 — `TimelineRoutes`（`timeline`）、`ThreadRoutes`（`thread/{postId}`）、`ProfileRoutes`（`profile/{username}`）、`NotificationsRoutes`（`notifications`）、`AccountRoutes`（`account` / `PROFILE_EDIT_ROUTE = "account/edit"`）、`ArcadeRoutes`（`arcade` / `game/{postId}`）、`SearchRoutes`（`search`）、`SavedRoutes`（`saved`）。
-  - `ui/components` — 共通コンポーネント（`Common.kt`、`PostCard.kt` の編集 / 削除メニュー・リアクション・投票・ゲームサムネイル等）。
-  - `ui/theme` — Material 3 テーマ（`Color.kt` / `Theme.kt` / `Type.kt`）。統合担当のみ編集。
-  - `ui/navigation/FlaxiaNavHost.kt` — 統合担当が単独で編集する NavHost と 4 タブボトムバー（ホーム / アーケード / 通知 / アカウント）。各画面は feature-local な `*Routes.kt` のルート定義を利用する。
+  - `FlaxiaPulseApp.kt` / `MainActivity.kt` — `Application` + `AppContainer`、テーマ購読、ディープリンク受信、通知タップ（`EXTRA_OPEN_NOTIFICATIONS`）・Crowd 通知タップ（`EXTRA_OPEN_SETTINGS`）処理（統合担当）。
+  - `data/api` — `FlaxiaApi.kt`（HTTP エンジン）、`Json.kt`（`FlaxiaJson` 設定・共有シリアライザ `HashtagsSerializer`）、`ApiException.kt`、domain 別モデル（`PostModels.kt`（`status` / `scheduled_at` / `ScheduledPostsResponse` 含む）/ `UserModels.kt`（`Title` / `MyTitlesResponse` 含む）/ `NotificationModels.kt` / `AuthModels.kt` / `GameModels.kt` / `SearchModels.kt` / `ExtrasModels.kt`（リンクプレビュー・通報・バグ報告・スタンプ）/ `RecommendationModels.kt`（`EncodedVector` / `VectorMeta` / `RecommendedPostsResponse` / `RecommendationProfile` / `ProfileSource` / `ProfileSourcesResponse`）/ `VaultModels.kt`（`VaultKdfParams` / `VaultDevice` / `VaultKeysResponse` / `VaultItem` / `VaultItemsResponse` / `SaveVaultItemRequest`））、domain 別 API 拡張（`PostApi.kt` / `UserApi.kt` / `NotificationApi.kt` / `AuthApi.kt` / `GameApi.kt` / `SearchApi.kt` / `ExtrasApi.kt` / `RecommendationApi.kt` / `VaultApi.kt`）。エンドポイントは `FlaxiaApi.kt` 本体ではなく拡張ファイルに追加する。
+  - `data/auth` — `Pkce.kt`、`AuthState.kt`、`CookieStore.kt`（`sessionCookieValue()` 含む）、`AuthManager.kt`。
+  - `data/preferences` — `AppPreferences.kt`（`flaxia_app_prefs` の `ThemeMode` `SYSTEM` / `LIGHT` / `DARK` を StateFlow + SharedPreferences で保持）。
+  - `data/vault` — `VaultCrypto.kt`（純 JVM/JCA の PBKDF2-HMAC-SHA256 / AES-GCM プリミティブ、AAD コンテキスト、`newItemId()`、リカバリーフレーズ正規化）、`VaultManager.kt`（`VaultState` StateFlow `Unknown` / `Disabled` / `Locked` / `Unlocked(vkVersion)`、VK をメモリのみに保持し `fill(0)` でゼロ化、下書き CRUD、推薦プロファイルの取得・再構築・暗号化保存）。
+  - `data/repository` — `AuthCall.kt`（`authedCall(authManager)`。`sessionVersion` と stale 401 ガードを集約）、`AuthRepository.kt`、`PostRepository.kt`（予約投稿 `createScheduledPost` / `getScheduledPosts` / `publishNow` / `commitPost(..., scheduledAt)` 含む）、`UserRepository.kt`、`NotificationRepository.kt`、`GameRepository.kt`、`SearchRepository.kt`、`ExtrasRepository.kt`、`RecommendationRepository.kt`（おすすめ投稿・プロファイルソース）、`VaultRepository.kt`（`/api/vault/*`、削除 404 無視）、`MediaUploader.kt`（`UploadTooLargeException` / `UploadReadException`、単一 PUT / チャンク PUT・finalize、リトライ）。
+  - `ui/<feature>` — 機能スライスごとに画面・`XxxViewModel.kt`・`XxxRoutes.kt` を配置する（`timeline`（`TimelineScreen` / `TimelineViewModel` / `TimelineRoutes` / `TimelineDraftsPanel`。3 タブ・下書き・予約投稿コンポーザー）/ `scheduled`（`ScheduledScreen` / `ScheduledViewModel` / `ScheduledRoutes`）/ `thread` / `profile` / `notifications` / `account`（`ProfileEditScreen` / `ProfileEditViewModel` のみ。旧アカウント UIのファイル群は削除済み）/ `arcade`（`ArcadeScreen` 縦スワイプフィード / `ArcadeViewModel` / `GamePlayerScreen`（4 引数: `postId`, `postRepository`, `onBack`, `onOpenThread`）/ `GamePlayerViewModel`）/ `search` / `saved` / `settings`（`SettingsScreen` / `SettingsViewModel` / `SettingsRoutes` / `BugReportDialog` / `StampSettingsSection` / `VaultSettingsSection`）/ `crowd`（`CrowdSettingsSection`））。`ui/multiplayer` は削除済み。
+  - `ui/components` — 共通コンポーネント（`Common.kt`、`PostCard.kt` の編集 / 削除 / 通報メニュー・リアクション・投票・ゲームサムネイル等、`PostExtras.kt` のリンクプレビュー・通報ダイアログ・スタンプピッカー）。
+  - `ui/theme` — Material 3 テーマ（`Color.kt` / `Theme.kt` / `Type.kt`）。`FlaxiaPulseTheme(darkTheme = ...)` で `AppPreferences` のテーマを反映。統合担当のみ編集。
+  - `ui/navigation/FlaxiaNavHost.kt` — 統合担当が単独で編集する NavHost と 4 タブボトムバー（ホーム / アーケード / 通知 / 設定）。各画面は feature-local な `*Routes.kt` のルート定義を利用する。
+  - `crowd` — `CrowdBackgroundController.kt`（`flaxia_crowd_prefs`、`EXTRA_OPEN_SETTINGS="open_settings"`、`CHANNEL_ID="flaxia_crowd"`、`NOTIFICATION_ID=2001`、`ACTION_START` / `ACTION_STOP`、`setEnabled`）、`CrowdBackgroundService.kt`（`foregroundServiceType="specialUse"`、`PARTIAL_WAKE_LOCK`、オフスクリーン WebView、`onRenderProcessGone` 対応）。
   - `work` — `NotificationPollScheduler.kt`（一意 work 名 `flaxia_notification_poll`、15 分間隔 CONNECTED、チャンネル `flaxia_notifications`、有効化・最終確認時刻の `SharedPreferences`）、`NotificationPollWorker.kt`（通知取得とローカル通知、ID 1001、小アイコン `ic_stat_notification`、extra `open_notifications=true`）。通知スライス所有。
-  - `util` — `MediaUrls.kt`（メディア URL 生成: `attachmentUrl` / `avatarUrl` / `headerUrl` / `thumbnailUrl` / `imageUrl` / `legacyGifUrl`）、`TimeFormat.kt`（日時整形）、`PostText.kt`（テキスト検証などの純粋関数）、`BoundedRead.kt`（`InputStream.readBytesBounded(maxBytes)` による上限付き読み込み）。
-  - `res/values` — 共通文字列は `strings.xml`（`nav_home` / `nav_arcade` / `nav_notifications` / `nav_account` 等）、共通コンポーネントは `strings_components.xml`、機能固有は `strings_timeline.xml` / `strings_thread.xml` / `strings_profile.xml` / `strings_notifications.xml` / `strings_account.xml` / `strings_arcade.xml` / `strings_search.xml` / `strings_saved.xml` に追加する。
-  - `res/drawable` — `ic_arcade.xml` / `ic_attach.xml` / `ic_stat_notification.xml` などのベクターアイコン。
-- 1 画面につき 1 ViewModel を基本とし、ViewModel はリポジトリ経由でのみ API を呼ぶ。
-- 認証必須の API 呼び出しは `repository/AuthCall.kt` の `authedCall` を経由させ、401 時のセッション失効処理（`sessionVersion` ガード）を各リポジトリに重複実装しない。
+  - `util` — `MediaUrls.kt`（メディア URL 生成と `resolveUrl`: `attachmentUrl` / `avatarUrl` / `headerUrl` / `thumbnailUrl` / `imageUrl` / `legacyGifUrl`）、`TimeFormat.kt`（日時整形）、`PostText.kt`（テキスト検証などの純粋関数）、`BoundedRead.kt`（`InputStream.readBytesBounded(maxBytes)` による上限付き読み込み）、`LinkText.kt`（`extractFirstUrl` / `hostLabel`）、`NameColors.kt`（`NAME_COLOR_PALETTE` 12 色 / `normalizeNameColor`）、`UploadLimits.kt`（`FREE` / `PLUS` / `forUser` / チャンク定数）、`RecommendationMath.kt`（`decodeEncodedVector` / 正規化コサイン / `rankCandidates` / 推薦プロファイル構築・検証・TTL 定数）、`ScheduledTime.kt`（`validateScheduledAt` / `formatLocalDateTimeForSchedule` / `formatScheduledDateTime`）。
+  - `res/values` — 共通文字列は `strings.xml`（`nav_home` / `nav_arcade` / `nav_notifications` / `nav_settings` 等）、共通コンポーネントは `strings_components.xml`（編集 / 削除 / 通報 / リンクプレビュー / スタンプピッカー等）、機能固有は `strings_timeline.xml` / `strings_thread.xml` / `strings_profile.xml` / `strings_notifications.xml` / `strings_account.xml`（ProfileEdit と設定画面が使う共通アカウント文言）/ `strings_scheduled.xml` / `strings_arcade.xml` / `strings_search.xml` / `strings_saved.xml` / `strings_settings.xml` / `strings_vault.xml` / `strings_crowd.xml` / `strings_extras_settings.xml`（カスタムスタンプ管理・バグ報告）に追加する。`strings_multiplayer.xml` は削除済み。
+  - `res/drawable` — `ic_arcade.xml` / `ic_attach.xml` / `ic_stat_notification.xml` / `ic_reply.xml` / `ic_bookmark.xml` / `ic_bookmark_filled.xml` / `ic_favorite.xml` / `ic_favorite_filled.xml` / `ic_repeat.xml` 等の共通ベクターアイコン。
+- 1 画面につき 1 ViewModel を基本とし、ViewModel はリポジトリ経由でのみ API を呼ぶ。`TimelineViewModel` は `(postRepository, authRepository, vaultManager, contentResolver = null, recommendationRepository)` のコンストラクタと `factory` を持ち、`AppContainer` から依存を取得する。`ArcadeViewModel.factory(gameRepository, postRepository, authRepository)` の 3 リポジトリ構成。`AppContainer` は `recommendationRepository` / `vaultRepository` / `vaultManager` を保持し、`authState` を購読して `LoggedOut` / ユーザー名変更時に `vaultManager.lock()` を呼ぶ。
+- 認証必須の API 呼び出しは `repository/AuthCall.kt` の `authedCall` を経由させ、401 時のセッション失効処理（`sessionVersion` ガード）を各リポジトリに重複実装しない。ただし**プレサインドストレージへのアップロード（`uploadBinary` / `uploadPart` / `finalizeChunkedUpload`）は `authedCall` でラップしない**（ストレージの 401 でアプリのセッションをログアウトさせないため）。
 - ルート定義は feature-local な `XxxRoutes.kt` に置き、新規ルートは機能側の `*Routes.kt` に追加してから統合担当が `FlaxiaNavHost.kt` に接続する。
 - 機能固有の文字列は各 feature の `strings_<feature>.xml` に追加し、共有ファイル `res/values/strings.xml` は統合担当のみが編集する。
-- 通知のバックグラウンド処理は `work` パッケージ（`NotificationPollScheduler` / `NotificationPollWorker`）に集約し、UI から直接 WorkManager を呼び出さない。通知タップの extra 名・チャンネル ID・work 名は `NotificationPollScheduler` の定数を使う。
-- ゲームプレイヤーは `GamePlayerScreen` の WebView に限定し、`https://sandbox.flaxia.app/game-loader/player?post=<postId>` 以外の任意 URL を読み込まない（`sandbox.flaxia.app` / `flaxia.app` / `*.flaxia.app` 以外は外部ブラウザへ委譲、`allowFileAccess = false`、破棄時に `destroy()`）。
-- 添付ファイルは Android のシステムピッカー（`ActivityResultContracts`）で選択し、MIME タイプと拡張子から種類を判定する。ファイル読み込みは `Dispatchers.IO` で行い、件数 / サイズ上限を ViewModel で検証する。
+- 通知のバックグラウンド処理は `work` パッケージ（`NotificationPollScheduler` / `NotificationPollWorker`）に集約し、UI から直接 WorkManager を呼び出さない。通知タップの extra 名・チャンネル ID・work 名は `NotificationPollScheduler` の定数を使う。Crowd のバックグラウンド処理は `crowd` パッケージ（`CrowdBackgroundController` / `CrowdBackgroundService`）に集約し、UI から直接 Service / Notification を操作しない。
+- ゲームプレイヤーの WebView は `GamePlayerScreen` に限定し、SWF は `https://flaxia.app/api/ogp-player/<postId>`、それ以外は `https://sandbox.flaxia.app/game-loader/player?post=<postId>` のみ読み込む。マルチプレイハンドオフ時のみ同じ WebView を公式 `https://flaxia.app/arcade/<postId>` へ切り替える（`sandbox.flaxia.app` / `flaxia.app` / `*.flaxia.app` 以外は外部ブラウザへ委譲、`allowFileAccess = false`、`allowContentAccess = false`、破棄時に `destroy()`）。
+- Vault の VK / KEK / パスワード / リカバリーフレーズ / 平文ペイロードはログ・UI・テスト出力に出さない。VK はメモリのみに保持し、ロック・ログアウト・ユーザー名変更時に `fill(0)` でゼロ化する。鍵・下書き・推薦プロファイルを `SharedPreferences` 等へ永続化しない。
+- 推薦プロファイル（768 次元、`reco-profile-v1`、TTL 15 分）は端末内のみで使用し、サーバーへ送らない。ソースベクトル / base score は端末内ランキングにのみ使い、ログへ出さない。
+- 予約投稿の日時は `util/ScheduledTime.kt` で検証し、手組みの日時文字列連結をしない。厳格な ISO 8601（タイムゾーン必須）・妥当な暦日・未来・最大 365 日先を保証し、UTC `.SSSZ` に正規化する。
+- `GamePlayerScreen` の JS ブリッジ `FlaxiaAndroidMultiplayer.connect(gameId, roomId)`（`@JavascriptInterface`、`WebView.post` でメインスレッド）と注入 `MULTIPLAYER_BRIDGE_JS`（`window.message` の `MULTIPLAYER_CONNECT`）は 1 ページ読み込みにつき 1 回だけ発火させ（1 回フラグは `onPageStarted` とログイン案内ダイアログを閉じたときにリセット）、非 Web モードでは読み込み前に stale `session` Cookie を CookieManager から削除する。Web モードではフォーカス / SWF JS を注入しない。
+- 添付ファイルは Android のシステムピッカー（`ActivityResultContracts`）で選択し、MIME タイプと拡張子から種類を判定する。ファイル読み込みは `Dispatchers.IO` で行い、`UploadLimits.forUser(user)` に従って件数 / サイズ上限を ViewModel で検証する。
+- 画像・スクリーンショット・スタンプ・ヘッダー・アバターの読み込みは `readBytesBounded(maxBytes)` で上限 + 1 バイトで打ち切る。
 - ユーザー向けのエラーメッセージ・ラベルは日本語を基本とする。
 - 既存のスタイル（命名、インデント、末尾カンマ、Kotlin の慣用句）に合わせ、必要以上の抽象化や将来のためのレイヤーを追加しない。
 - 機能追加・修正時は担当スライスと編集禁止パスを明記し、共有ファイル（上記の統合担当ファイル）を機能スライスから編集しない。詳細は [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md) を参照。
@@ -106,7 +116,8 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
   - `state` を検証してから `POST /api/auth/flaxia/exchange` に `{code, verifier}` を送信 → `200 {"success":true}` + `Set-Cookie: session=...`
 - 旧 SRP エンドポイント `POST /api/auth/login/start` は本番で HTTP 410 `{"error":"authentication_moved"}` を返す。**実装・フォールバックに使用しない。** 410 を受け取った場合はエラーを表示して PKCE フローへ誘導する。
 - セッションは HttpOnly Cookie。OkHttp の `CookieJar` でアプリ専用領域に永続化する。ログアウトは `POST /api/auth/logout`。現在のユーザーは `GET /api/me`。
-- Cookie、パスワード、PKCE の verifier、セッション情報などの秘匿情報をログ・クラッシュレポート・UI に出力しない。
+- ログイン / 新規登録の導線は設定タブの「アカウント」セクションから行う（`AuthRepository.createLoginUrl(register, darkTheme)` → システムブラウザを `Intent.ACTION_VIEW` で起動）。認証必須操作のログイン導線も設定タブ（`SettingsRoutes.ROUTE`）へ遷移させる。
+- Cookie、パスワード、PKCE の verifier、セッション情報などの秘匿情報をログ・クラッシュレポート・UI に出力しない。Vault のパスワード / リカバリーフレーズはログインとは別にローカルで KEK 導出（PBKDF2-HMAC-SHA256）のみに使用し、アプリのセッションや SRP とは無関係。リカバリーフレーズは NFKD 正規化 + 12/15/18/21/24 語の語数チェックのみで BIP-39 ワードリスト / チェックサム検証は行わない。
 - ディープリンクの `state` が欠損・不一致の場合、交換リクエストを送らない。
 - ログインは Custom Tabs ではなく**システムブラウザ**（`Intent.ACTION_VIEW`）で開く（`flaxia://` への復帰互換性のため）。
 
@@ -115,19 +126,25 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 - 全リクエストに `User-Agent: FlaxiaPulse/<versionName>` を付与する。
 - `Origin` ヘッダは付与しない（OkHttp の素のリクエストで問題ない）。サーバーの CSRF ミドルウェアは `Origin` が許可リスト外の場合、または `Sec-Fetch-Site: cross-site` の場合に state-changing リクエストを拒否する。許可リストは `https://flaxia.app` とネイティブオリジン（`capacitor://localhost`、`https://localhost`、`tauri://localhost`）。
 - 接続・読み取り・書き込みには妥当なタイムアウトを設定し、リクエストのキャンセル（コルーチンのキャンセル）を尊重する。
+- レガシー SWF プレイヤーページの main-frame 取得だけは、Cookie を持たない専用の OkHttp クライアント（`swfPlayerClient`）を使い、CSP ヘッダを除去して Ruffle を動作させる。セッション Cookie を付与しない。
 
 ### ページネーション
 
 - カーソル方式: `GET /api/posts?limit=20&cursor=<ISO8601 created_at>`。次ページはレスポンスの `next_cursor` をそのまま `cursor` に渡す（不透明値として扱う）。`next_cursor` が null / 空なら終端。`limit` の最大は 50。
-- Global: `GET /api/posts`（返信を除く）。Following: `GET /api/posts?following=true`（**ログイン必須**、未ログインは 401）。ユーザー投稿: `GET /api/posts?username=<name>`。
+- タイムラインは **おすすめ / フォロー中 / 全体** の 3 タブ（`TimelineTab.RECOMMENDED` / `FOLLOWING` / `GLOBAL`、既定はおすすめ）。
+  - 全体: `GET /api/posts`（返信を除く）。
+  - フォロー中: `GET /api/posts?following=true`（**ログイン必須**、未ログインは 401）。
+  - おすすめ: `GET /api/posts/recommended`。ログイン済み + Vault ロック解除 + 推薦プロファイル（Vault アイテム `reco-profile-v1`、768 次元正規化ベクトル、JSON `{v:1,dim,vector,sourceCount,sourceVersion,builtAt,model:"weighted-mean-v1"}`、TTL 15 分）がある場合は `GET /api/posts/recommended?limit=40&client_rank=1&include_vectors=1&cursor=...` を呼び、`posts` / `next_cursor` / `vectors`（int8 量子化 `{scale, data}` 標準 base64 × scale、`vector_meta` の dim、768 次元）/ `base_scores` を使って `util/RecommendationMath.kt` で端末内ランキングする（正規化コサイン、base score を [0,1] にクランプ、`personalWeight=0.45`、MMR `lambda=0.75`、著者ごと最大 2 件、安定タイブレーク）。プロファイルベクトルはローカルのみ。プロファイル欠損 / 失効時は `GET /api/recommendations/profile-sources` から加重平均 → L2 正規化で再構築し Vault に暗号化保存する（Vault ロック解除中のみ）。未ログイン / Vault ロック中 / プロファイルなし / API エラー時はクライアントランキングを使わずサーバー順のおすすめフィード（`client_rank` / `include_vectors` なし）にフォールバックする。バッチキュー・ID 重複排除・世代ガードを使用し、認証 / Vault ロック解除の状態変化時におすすめタブがアクティブなら再取得する。
+- ユーザー投稿: `GET /api/posts?username=<name>`。
 - 追加読み込み時は ID で重複排除し、更新時はカーソルとリストをリセットする。
 - 保存一覧（`GET /api/bookmarks` / `GET /api/freshs`）とタグ投稿（`GET /api/tags/:tag/posts`）は **camelCase** の `nextCursor` をそのまま `cursor` に渡す（null / 空で終端）。画面ごとにタブ切替時にリストとカーソルをリセットする。
-- アーケード（`GET /api/games?shuffle=true&limit=20&offset=<offset>&token=<token>`）は `offset` と `token` を次回に渡し、`hasMore` が false なら終端。レスポンスは camelCase の `ArcadeGamePage(games, hasMore, token, offset)`。取得結果は `postId`（空なら `id`）で重複排除して連結する。
+- アーケードはログイン中 `recommended=true`、未ログイン時は `shuffle=true&token/offset` で `GET /api/games` を呼ぶ。`offset` と `token` を次回に渡し、`hasMore` が false なら終端。レスポンスは camelCase の `ArcadeGamePage(games, hasMore, token, offset)`。取得結果は実効 ID `postId.ifBlank{id}` が空のゲームを除外してから重複排除して連結する。SWF 投稿は上流の `/api/games` が返さない（アーケード一覧には出ない）。
 
 ### 投稿・返信・トグル
 
-- 投稿/返信のテキストは 1–200 文字。クライアント側でも検証し、文字数カウンターを表示する。ハッシュタグはサーバーが自動抽出する。
-- 投稿作成: `POST /api/posts` `{text}` → `201 {id}`（添付なしのとき）。
+- 投稿/返信のテキストは 1–200 文字。クライアント側でも検証し、文字数カウンターを表示する。ハッシュタグはサーバーが自動抽出する（返信 commit の `hashtags` は `PostText.extractHashtags` の結果または空配列）。
+- 投稿作成: `POST /api/posts` `{text}` → `201 {id}`（添付なし・予約なしのとき）。
+- 予約投稿: テキストのみは `POST /api/posts/commit {text, scheduledAt}`（postId なし）→ `{post}`。添付付きは prepare → PUT（またはチャンク PUT + finalize）→ `POST /api/posts/commit {postId, text, attachments, scheduledAt}`（`PostRepository.createScheduledPost` / `commitPost(..., scheduledAt)`）。サーバーが `status=scheduled` を返す。一覧 `GET /api/posts/scheduled` → `{posts}`（`scheduled_at` 昇順）、今すぐ公開 `POST /api/posts/:id/publish-now` → `{post}`、削除 `DELETE /api/posts/:id`。予約投稿の編集は不可（400）、再スケジュール API はない。日時は `util/ScheduledTime.kt` で厳格な ISO 8601（明示オフセット）・妥当な暦日・未来・最大 365 日先を検証し、UTC `.SSSZ` に正規化して送信する。
 - 返信: `POST /api/posts/:id/replies/commit` `{replyId (クライアント生成 UUID), text, hashtags: [], gifKey?}` → `{reply}`（添付なし / 添付あり共通。`gifKey` は添付時のみ）。
 - Fresh / Reload / Bookmark は**トグル**エンドポイント:
   - `POST /api/posts/:id/fresh` → `{freshed, is_freshed, fresh_count}`
@@ -136,56 +153,139 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
   - レスポンスの `is_*` と件数で UI 状態を更新する。
 - スレッド: `GET /api/posts/:id/thread` → `{root, replies}`。投稿詳細: `GET /api/posts/:id`。
 
-### メディアアップロード
+### メディアアップロード / Flaxia+ 上限
 
-- 投稿添付は **prepare → PUT → commit** の順で行う。
+- **プラン判定**: `GET /api/me` の `user.badge_type == "flaxia_plus"` を `UploadLimits.forUser(user)` で判定する。
+  - Free: 最大 **4** 添付 / 1 ファイル **25MB** / 合計 **50MB**
+  - Flaxia+: 最大 **32** 添付 / 1 ファイル **128MB** / 合計 **256MB**
+- 投稿添付は **prepare → PUT（またはチャンク PUT + finalize）→ commit** の順で行う。
   - `POST /api/posts/prepare` `{files: [{filename, contentType?}]}` → `{postId, uploads: [{key, uploadUrl, kind}]}`
-  - `PUT uploadUrl` に生バイナリ + `Content-Type` で送信。`uploadUrl` はレスポンスの値をそのまま使い、`https://flaxia.app` を基準に解決する（絶対 URL も可）。各リクエストに `User-Agent` を付与する。
+  - **25MB 以下**は `PUT uploadUrl` に生バイナリ + `Content-Type` で単一送信。`uploadUrl` はレスポンスの値をそのまま使い、`https://flaxia.app` を基準に解決する（絶対 URL も可）。各リクエストに `User-Agent` を付与する。
+  - **25MB 超**（Flaxia+ の最大 128MB まで）は自動でチャンクアップロードする。16MB パート、最大 8 パート。
+    - `PUT uploadUrl?uploadId=<uuid>&part=<n>&parts=<total>`（生チャンク + 元の `Content-Type`）
+    - 最後に `PUT uploadUrl?uploadId=<uuid>&parts=<total>&finalize=1`（空ボディ）
   - `POST /api/posts/commit` `{postId, text, attachments: [{key, kind}]}` → `{post}`。**添付入力は `key` であり `r2_key` ではない。**
-- 返信添付は `POST /api/posts/:id/replies/prepare {filename, contentType?}` → `{replyId, gifUploadUrl, gifKey}` → `PUT gifUploadUrl`（生バイナリ + `Content-Type`）→ `POST /api/posts/:id/replies/commit {replyId, text, hashtags: [], gifKey}` の順。返信の添付は 1 件。
-- アバターは `POST /api/users/me/avatar` に生バイナリ + `Content-Type` で送信（≤5MB、`image/jpeg` / `image/png` / `image/gif` / `image/webp`）→ `{success, avatar_key?}`。
-- クライアント上限は投稿 4 件 / 各 25MB、返信 1 件 / 25MB（Flaxia+ の 12 件 / 128MB 判定は行わない）。画像・音声・動画・PDF のみ添付可。上限超過・読み込み失敗・不正な種類は送信前にエラー表示する。
-- 添付・アバターの読み込みは `util/BoundedRead.kt` の `InputStream.readBytesBounded(maxBytes)` で行い、上限（25MB / アバター 5MB）+ 1 バイトで打ち切って上限超過を検出する。
-- 添付バイナリをログに出力しない。
+- 返信添付は `POST /api/posts/:id/replies/prepare {filename, contentType?}` → `{replyId, gifUploadUrl, gifKey}` → PUT（25MB 超は同じくチャンク + finalize）→ `POST /api/posts/:id/replies/commit {replyId, text, hashtags: [], gifKey}` の順。返信の添付枠は 1 件で、ファイルサイズ上限はプランに従う（Free 25MB / Flaxia+ 128MB）。
+- アバターは `POST /api/users/me/avatar` に生バイナリ + `Content-Type` で送信（全プラン固定 **5MB**、`image/jpeg` / `image/png` / `image/gif` / `image/webp`）→ `{success, avatar_key?}`。
+- `MediaUploader` が読み込み・チャンク分割・送信を担当する。
+  - 読み込みは `util/BoundedRead.kt` の `InputStream.readBytesBounded` で上限 + 1 バイトで打ち切る。上限超過は `UploadTooLargeException`、読み込み失敗 / 空 / 宣言サイズ超過は `UploadReadException`。
+  - ファイルは**順次**アップロードする（並列アップロードしない）。
+  - リトライは `IOException` / 5xx を最大 3 回（指数バックオフ）、4xx は即時失敗。
+- `uploadBinary` / `uploadPart` / `finalizeChunkedUpload` は `PostRepository` 経由でも **`authedCall` でラップしない**（プレサインドストレージの 401 でアプリのセッションをログアウトさせない）。prepare / commit のみ `authedCall`。
+- メディア添付は画像・音声・動画・PDF のみ。サイズ / 件数上限・読み込み失敗・不正な種類は送信前にエラー表示する。添付バイナリをログに出力しない。
+
+### Vault / 下書き / おすすめ
+
+- Vault エンベロープ: `GET /api/vault/keys` → `{enabled, salt, recovery_salt, kdf_params{alg:"PBKDF2-SHA256",iterations}, wrapped_vk, recovery_blob, vk_version, devices}`。クライアント暗号は `data/vault/VaultCrypto.kt`（純 JVM/JCA）: PBKDF2-HMAC-SHA256 を UTF-8 パスワードバイトに対し手動実装、AES-GCM-128（16 バイトタグ）で AAD コンテキストは `flaxia.vault.vk.v1`（パスワード）、`flaxia.vault.vk.recovery.v1`（リカバリー）、`flaxia.vault.itemkey.v1:<itemId>`、`flaxia.vault.payload.v1:<itemId>`。ワイヤー形式は `base64(iv).base64(ciphertext)`（標準 base64）、salt 16 bytes、VK 32 bytes、IV 12 bytes。反復回数は導出 1..10,000,000（既定 600,000、エンベロープ検証 100,000..10,000,000）。リカバリーフレーズは NFKD 正規化 + 12/15/18/21/24 語の語数チェックのみ（BIP-39 ワードリスト / チェックサムなし、誤フレーズは AES-GCM 失敗で `WRONG_RECOVERY_PHRASE`）。
+- Vault API: `GET /api/vault/keys`、`GET /api/vault/items?kind=...`、`PUT /api/vault/items/:id` `{item_key_wrapped, payload, kind, vk_version}`、`DELETE /api/vault/items/:id?vk_version=...`、`DELETE /api/vault/items?kind=...&vk_version=...`。すべて `authedCall`。409 鍵バージョン不一致は `KEY_CHANGED` として再ロック、削除の 404 は無視する。公式 `/api/vault/*` は auth authority へ sessionGrant でプロキシされるが、ロック解除にはセッション Cookie に加えてパスワード / リカバリーフレーズが必要（SRP 不要）。
+- `VaultManager`: 状態は StateFlow `VaultState` `Unknown` / `Disabled` / `Locked` / `Unlocked(vkVersion)`。VK はメモリのみに保持し、ロック時に `fill(0)` でゼロ化。鍵は永続化しない。鍵状態は鍵世代カウンタと同期して更新し、ロック / ログアウト後に遅れて完了した解除は採用しない（stale unlock を破棄）。`AppContainer` が `authState` を購読し、`LoggedOut` / ユーザー名変更時にロックする。設定タブの `ui/settings/VaultSettingsSection.kt` に未ログイン案内・状態表示・パスワード（マスク）/ リカバリーフレーズ（複数行）でのロック解除ダイアログ・ロックボタン・日本語エラー（`VaultException`）を表示する。解除ダイアログは送信直後にパスワード / リカバリーフレーズ入力をクリアする。Vault の有効化 / プロビジョニング / 鍵ローテーション / リカバリーフレーズ生成 / デバイス鍵 / QR ペアリングは未実装（Web 設定のみ）。
+- 下書き: Vault アイテム kind `post_draft`、ID は `VaultCrypto.newItemId()`（16 バイトの base64url、`^[A-Za-z0-9_-]{10,40}$`）、`reco-profile-v1` は別アイテム。暗号化ペイロードの平文 JSON は `{"format":1,"kind":"post_draft","value":{"id","text","savedAt" (epoch ms),"visibility"}}`（Web 互換）。visibility は `public` / `unlisted` / `private` / `direct`（既定 `public`、未知値は `private`、`normalizeDraftVisibility`）。保存上限 20 件。`listDrafts` は壊れた / 復号不能な項目を項目単位でスキップし（`KEY_CHANGED` / `Cancellation` は伝播）、復号できた全下書きを `savedAt` 降順で返す（UI 件数は `min(count, 20)`、保存上限チェックは `>= 20`）。アプリからの保存は visibility `public` 固定で、非 public（`unlisted` / `private` / `direct`）の下書きは `loadDraft` がコンポーザーを開かず、日本語メッセージ（unlisted→限定公開、direct→ダイレクト、private / その他→非公開）で読み込みを拒否する（誤って public として投稿しないため。削除 / すべて削除は非 public でも可能）。コンポーザーに「下書きに保存」（テキストのみ、添付は保存されない注記、保存後シートを閉じる）と「下書き (N)」ボタンがあり、`TimelineDraftsPanel` を開く（ロック中は「設定で Vault をロック解除」案内 → Settings、解除済み一覧はスニペット / 時刻 / 読み込む / 削除 / すべて削除（確認）、件数 min(count, 20)（x/20）、空 / 読み込み / エラー表示）。読み込むとコンポーザー本文へ反映し添付・予約日時をクリアする。操作は `refreshDrafts` / `saveCurrentAsDraft` / `loadDraft` / `deleteDraft` / `deleteAllDrafts`。
+- おすすめ: Vault 推薦プロファイル（Vault アイテム `reco-profile-v1`）は TTL 15 分でキャッシュし、欠損 / 失効時は `GET /api/recommendations/profile-sources`（認証必須、自分のインタラクションシグナル + Crowd 埋め込み基盤の公開投稿埋め込み）から加重平均 → L2 正規化で再構築して暗号化保存する。再構築プロファイルは 768 次元（`RECOMMENDATION_VECTOR_DIM`）を必須とし、不一致は破棄する。プロファイルソース取得失敗時は保存済み（失効含む）プロファイルへフォールバックし、保存もない場合は `null`（サーバー順フィード）。`util/RecommendationMath.kt` が `decodeEncodedVector` / 正規化コサイン / base score クランプ / `personalWeight=0.45` / MMR `lambda=0.75` / 著者上限 2 / 安定タイブレークを実装する。プロファイルベクトルは端末外へ出さない。
+
+### 予約投稿 UI / ルート
+
+- タイムラインのコンポーザーに「予約投稿」FilterChip と 2 段階の Material 3 `DatePickerDialog` / `TimePicker`。選択済みチップは整形された予約日時（`formatScheduledDateTime`）と解除ボタンを表示。送信は `createScheduledPost` / `commitPost(..., scheduledAt)` を呼び、メッセージ「予約投稿しました」、タイムラインは更新しない。
+- タイムライン TopAppBar の DateRange アクション（ログイン中のみ）と設定のアカウント行「予約投稿」から `ScheduledRoutes.ROUTE = "scheduled"` へ遷移。`ScheduledScreen` / `ScheduledViewModel`（push 遷移、ログイン案内、読み込み / エラー / 空、予約中チップ + 予約日時 + 作者 + 本文 + 添付プレビューのカード、今すぐ公開、確認付き削除、投稿ごとの pending、メッセージ。取得と公開 / 削除後の状態更新には世代 / ユーザーガードを適用し、古い応答を無視する）。
 
 ### 編集 / 削除
 
-- 投稿編集: `PUT /api/posts/:id {text}` → `{post}`（本文のみ。添付は保持される）。UI は PostCard のオーバーフローメニュー（編集 / 削除）から開く編集ダイアログで、Timeline / Thread / Profile / Search / Saved の各画面に実装する。
+- 投稿編集: `PUT /api/posts/:id {text}` → `{post}`（本文のみ。添付は保持される）。UI は PostCard のオーバーフローメニュー（編集 / 削除 / 通報）から開く編集ダイアログで、Timeline / Thread / Profile / Search / Saved の各画面に実装する。
 - 投稿削除: `DELETE /api/posts/:id`（自分の投稿のみ）。削除前に確認ダイアログを表示し、成功後は一覧から除去（スレッドでは前画面へ戻る）。
-- 自分の投稿判定はログイン中ユーザーの `username` と投稿の `username` の一致で行う。未ログイン時はログインを促す。
+- 自分の投稿判定はログイン中ユーザーの `username` と投稿の `username` の一致で行う（大文字小文字を無視）。未ログイン時はログインを促す。
 
 ### ブックマーク / Fresh 一覧
 
 - 認証必須（`authedCall` 経由）。`GET /api/bookmarks?limit=20&cursor=...` と `GET /api/freshs?limit=20&cursor=...` → `{posts, nextCursor}`（**camelCase** の `nextCursor`）。
-- レスポンスは `SavedPostsPage(posts, nextCursor)`。タブ切替（ブックマーク / Fresh）でリストとカーソルをリセットし、`limit` は最大 50、追加読み込み時は ID で重複排除する。
+- レスポンスは `SavedPostsPage(posts, nextCursor)`。タブ切替（ブックマーク / Fresh）でリストとカーソルをリセットし、`limit` は最大 50、追加読み込み時は ID で重複排除する。設定画面のログイン済みプロフィールカードから遷移する。
 
 ### 検索
 
 - `GET /api/search/v2?q=<query>&tab=posts|users|games&limit=20` → `{query, tab, posts: Post[], users: User[], games: Post[], took_ms}`。`games` は `Post` 配列。画面は投稿 / ユーザー / タグ / ゲームの 4 タブで、投稿・ユーザー・ゲームはこのエンドポイントを使う。
 - タグ: `GET /api/tags/:tag/posts?limit=20&cursor=...` → `{tag, posts, nextCursor}`（camelCase）。入力の先頭 `#` は除去して送信し、`nextCursor` でカーソルページネーションする。
 
-### リアクション / アンケート
+### リアクション / アンケート / カスタムスタンプ
 
 - リアクション: 投稿 DTO の `reactions: List<ReactionSummary(emoji, count, reacted, stamp_url)>`。`POST /api/posts/:id/reactions {emoji}` → `{emoji, reacted, reactions}`（**トグル**）。レスポンスの `emoji` / `reacted` / `reactions` で該当投稿の `reactions` を更新する。
-- リアクションのプリセットは 16 種の絵文字（`PostCard` の `PresetReactions`）のみ送信可能。`stamp_url` はカスタムスタンプ画像の表示用で、送信はしない。
+- リアクションのプリセットは 16 種の絵文字（`PostCard` の `PresetReactions`）のみ。`stamp_url` はカスタムスタンプ画像の表示用で、受信時は `MediaUrls.resolveUrl(reaction.stampUrl)` を Coil で表示する。
+- カスタムスタンプの送信: リアクションピッカーに 16 種プリセットに加えて `GET /api/stamps/all` で取得したカスタムスタンプを表示する（5 分キャッシュ `StampCache`）。選択すると既存のリアクショントグルに `POST /api/posts/:id/reactions {emoji: ":name:"}` を送る。
+- カスタムスタンプ管理（設定画面 `StampSettingsSection`）:
+  - `GET /api/stamps/all`（公開）→ `{stamps:[{id, name, url, user_id?, username?, created_at?}]}`（リアクションピッカー用）
+  - `GET /api/stamps`（認証必須、自分のスタンプ）
+  - `POST /api/stamps`（認証必須、multipart `file` + `name`）: `name` は `[A-Za-z0-9_]{1,30}`、保存時は `:name:`。画像は ≤5MB の JPEG / PNG / GIF / WebP。Free は最大 **5** 個、Flaxia+ は最大 **1000** 個。重複は HTTP 409。読み込みは `readBytesBounded(5MB)`。
+  - `DELETE /api/stamps/:id`（認証必須）
 - アンケート: 投稿 DTO の `poll: Poll?`（`id`, `question`, `multipleChoice`, `endsAt`, `imageKey`, `options: [PollOption(id, poll_id, label, votes_count)]`, `userVote`, `expired`）。Poll / PollOption のフィールド名は **camelCase（`poll_id` / `votes_count` のみ snake_case）**。
 - 投票: `POST /api/polls/:pollId/vote {optionId}` → `{options, userVote}`。**単一の `optionId`** を送信する単一選択（期限前は投票先を変更できる）。`expired == true` または未ログイン時は投票不可。レスポンスの `options` / `userVote` で表示を更新する。
 
+### リンクプレビュー / 通報 / バグ報告
+
+- リンクプレビュー: `GET /api/link-preview?url=<url>`（認証必須、30 回/分）→ `{title, description, image, siteName, url}`。投稿には保存されない。クライアントは本文の最初の http(s) URL（`LinkText.extractFirstUrl`）について、ログイン中かつ非コンパクトな PostCard でプレビューカードを表示する（`LinkPreviewCache` インメモリ最大 100 件）。読み込み中・失敗・未ログイン・compact では非表示。画像 / リンク先は `http(s)` のみ外部ブラウザで開く。
+- 通報: `POST /api/report`（認証必須）。JSON `{post_id, category, dmca?}` → `{success, report_id}`。
+  - カテゴリは 11 種: `spam` / `harassment` / `inappropriate` / `misinformation` / `other` / `hate_speech` / `copyright` / `csam` / `malware` / `privacy` / `nsfw_untagged`（`ReportCategories`）。
+  - `copyright` は `dmca: {work_description (≤2000), reporter_email, sworn: true}` が必須。
+  - 自分の投稿は通報不可（PostCard のオーバーフローメニューに「通報」を表示するのはログイン中かつ自分の投稿でない場合のみ）。`ReportPostDialog` でカテゴリ radio・DMCA 入力・エラー / 成功表示。
+- バグ報告: `POST /api/bug-reports`（認証必須、multipart）。フィールド:
+  - `feature`: `""` / `timeline` / `arcade` / `chat` / `crowd` / `account` / `other`
+  - `summary`（必須、≤100）、`details`（必須、≤5000）、`reproduction`（任意、≤2000）、`language`（`ja`）
+  - `publicConfirmation`（`'true'` 必須）、`screenshotConsent`（`'true'` / `'false'`）、`diagnosticsConsent`
+  - `diagnostics` JSON: `appVersion`, `commit`, `os`, `browser`, `occurredAt`（各 ≤120、合計 ≤4096）。`diagnosticsConsent == true` のときのみ送信
+  - 任意の `screenshot` ファイル（≤5MB、PNG / JPEG / WebP / GIF、`screenshotConsent == true` が必要）。読み込みは `readBytesBounded(5MB)`。
+  - レスポンス `{issueNumber, issueUrl, duplicate?}`。レート制限・各エラーコードの日本語マッピングあり。設定画面のサポート行から `BugReportDialog` を開く（ログイン中のみ）。Issue は公開される場合がある。
+- リンクプレビュー・通報・バグ報告・スタンプの API は `ExtrasApi.kt` / `ExtrasRepository.kt` / `ExtrasModels.kt` にまとめ、認証必須呼び出しは `authedCall` を経由する（ただし `getAllStamps` は公開）。
+
 ### アーケード / ゲームプレイヤー
 
-- 一覧: `GET /api/games?shuffle=true&limit=20&offset=<offset>&token=<token>`（`GameApi.kt` の `getGames`。必要に応じて `cursor` も渡せる）→ `ArcadeGamePage(games, hasMore, token, offset)`（camelCase）。`postId` で重複排除。
+- 一覧: 本家風の全画面縦スワイプフィード（`VerticalPager`、1 ページ 1 ゲーム）。ログイン中は `recommended=true`（`GET /api/games?recommended=true&limit=20&offset=...`）、未ログインは `shuffle=true&limit=20&offset=<offset>&token=<token>`（`GameApi.kt` の `getGames`。必要に応じて `cursor` も渡せる）→ `ArcadeGamePage(games, hasMore, token, offset)`（camelCase）。実効 ID `postId.ifBlank{id}` が空のゲームは除外してから重複排除。SWF 投稿は上流の一覧に出ない。`ArcadeViewModel(gameRepository, postRepository, authRepository)` が Fresh / Bookmark を `PostRepository` 経由でトグル（ログイン導線、pending ガード、世代レースガード、認証遷移時の世代更新）。UI は全画面サムネイル + スクリム、中央プレイボタン / ページタップ → GamePlayer、右側レール Fresh（rose アクティブ / 件数）/ コメント（reply アイコン + 件数 → スレッド）/ Bookmark（アクティブ / 件数）/ 共有（`https://flaxia.app/arcade/<postId>` を外部ブラウザ）、左下タイトル / 作成者アバター・名前・ユーザー名（プロフィールへ）・相対時刻 / タイプチップ、スワイプヒント、末尾手前の先読み、読み込み中 / 終端、更新、Snackbar、空 / エラー / 読み込み。文字列 `arcade_play` / `arcade_tap_to_play` / `arcade_swipe_hint` / `arcade_share` / `arcade_content_*`。
 - ゲーム投稿判定は `Post.payloadKey` または `Post.swfKey` が存在する投稿。PostCard にサムネイル（`MediaUrls.thumbnailUrl(post.thumbnailKey)`）と「ゲームをプレイ」ボタンを表示し、`ArcadeRoutes.game(postId)` へ遷移する。
-- ゲームプレイヤー URL: `https://sandbox.flaxia.app/game-loader/player?post=<postId>`。**公開ゲーム投稿の `postId` のみを渡し、非公開 / 未公開投稿を読み込まない。**
-- WebView 設定: JavaScript / DOM Storage / database / wide viewport 有効、`allowFileAccess = false`、ズーム無効、`mixedContentMode = MIXED_CONTENT_COMPATIBILITY_MODE`、`WebChromeClient` でフルスクリーンカスタムビューを処理。`shouldOverrideUrlLoading` で `sandbox.flaxia.app` / `flaxia.app` / `*.flaxia.app` 以外のホストは外部ブラウザ（`Intent.ACTION_VIEW`）へ委譲し、アプリ内で任意 URL を開かない。画面破棄時に `stopLoading` / `about:blank` / `destroy` する。
-- ゲームプレイヤーはアプリのセッション Cookie を使用しない独立したサンドボックスオリジンのローダー。`Origin` 偽装やファイルアクセスを許可しない。
+- `GamePlayerViewModel` が `GET /api/posts/:id` で投稿メタデータを取得し、`Post.swfKey` が `swf/` で始まる場合はレガシー SWF モード、それ以外はサンドボックスモードを選択する。
+  - **SWF モード**: `https://flaxia.app/api/ogp-player/<postId>` を WebView で表示。Ruffle を unpkg から読み込む。上流の CSP が WebView 内の Ruffle WASM をブロックするため、`shouldInterceptRequest` で SWF プレイヤーの main-frame レスポンスだけを**セッション Cookie なしの専用 OkHttp クライアント**で取得し、CSP ヘッダ（`content-security-policy` / `-report-only` 等）を除去して返す。Ruffle 設定は `preferredRenderer: 'webgl'` を注入する。レイアウトは `SWF_VIEWPORT_FIX_JS` で html / body / Ruffle 要素をビューポートに合わせる。
+  - **サンドボックスモード（zip / HTML / wvfs）**: `https://sandbox.flaxia.app/game-loader/player?post=<postId>` を WebView で表示し、`onPageFinished` で `SANDBOX_FOCUS_JS` を注入する。ローダーのヘッダ / metrics / output を隠し、`#game` と iframe を全画面化（`visualViewport` の px フォールバック + resize / mutation 追従）、`#status` は loading / error のときだけ画面下部の小さなピルで表示する。
+- WebView 設定（両モード共通）: JavaScript / DOM Storage / database / wide viewport 有効、ミックスドコンテンツ互換、ズーム無効、`allowFileAccess = false`、`allowContentAccess = false`、スクロールバー / オーバースクロール / 長押し無効、テーマ背景色、プログレスバー、初回ローディングオーバーレイ、main-frame の通信エラー / HTTP ≥400 でエラーオーバーレイ（再試行 + 外部ブラウザで開く）、ライフサイクルで `onPause` / `onResume`、`keepScreenOn`、`WebChromeClient` でフルスクリーンカスタムビュー、破棄時に `stopLoading` / `about:blank` / `destroy`。戻る操作は `BackHandler` と履歴戻り。
+- サンドボックス連携マルチプレイ: `GamePlayerScreen` に `@JavascriptInterface` の `FlaxiaAndroidMultiplayer.connect(gameId, roomId)`（`WebView.post` でメインスレッドへ）を追加し、`MULTIPLAYER_BRIDGE_JS` が `window.message` の `{type:'MULTIPLAYER_CONNECT', gameId, roomId?}` を監視する。1 ページ読み込みにつき 1 回のみ発火し、1 回フラグは `onPageStarted`（ページ読み込みごと）とログイン案内ダイアログを閉じたときにリセットする。非 Web モード（サンドボックス / SWF）でも読み込み前に CookieManager の `flaxia.app` 向け stale `session` Cookie を削除する（プロセス終了時の漏えい対策）。未ログイン時は AlertDialog で日本語ログイン案内（設定タブのアカウント）と閉じるを表示。ログイン中 + セッション Cookie ありなら `session=...; Path=/; Domain=flaxia.app; Secure; HttpOnly` を CookieManager へ同期（flush、値はログに出さない）し、同じ WebView を公式 `https://flaxia.app/arcade/<postId>` へ切り替える。Web モードは小さなバナー「公式 Web のマルチプレイ画面」を表示し、フォーカス / SWF JS は注入しない。破棄時に `session=; Max-Age=0; ...` で Cookie を削除 + flush し WebView を destroy する。許可リスト / プログレス / エラー / ライフサイクル / BackHandler は維持。
+- ホスト許可リストは `sandbox.flaxia.app` / `flaxia.app` / `*.flaxia.app`。それ以外の http(s) ホストは外部ブラウザ（`Intent.ACTION_VIEW`）へ委譲し、非 http(s) スキームはブロックする。非公開 / 未公開投稿をゲームプレイヤーに渡さず、公開ゲーム投稿の `postId` のみを使う。
+- ゲームプレイヤーは通常のサンドボックスモードではアプリのセッション Cookie を使用しない（SWF の main-frame 取得も Cookie なし）。サンドボックス連携マルチプレイへハンドオフした Web モードでのみセッション Cookie を同期し、破棄時に削除する。`Origin` 偽装やファイルアクセスを許可しない。
+- 上流の一部レガシー HTML 投稿は 404 を返す（サンドボックスのエラーピル表示。クライアント側では修正不能）。
+- 専用のマルチプレイ画面 / ルート / TopAppBar アクションは持たない（旧 `MultiplayerScreen` / `MultiplayerRoutes` / `strings_multiplayer.xml` / `onOpenMultiplayer` は削除済み）。
+
+### マルチプレイ（サンドボックス連携）
+
+- 専用画面 / ルート / TopAppBar アクションは持たない。`GamePlayerScreen` のサンドボックスゲームから JS ブリッジ `FlaxiaAndroidMultiplayer.connect(gameId, roomId)`（`@JavascriptInterface`、メインスレッドへ `WebView.post`、1 ページ読み込みにつき 1 回のみ。1 回フラグは `onPageStarted` とログイン案内ダイアログを閉じたときにリセット）または `MULTIPLAYER_BRIDGE_JS` が監視する `window.message` の `{type:'MULTIPLAYER_CONNECT', gameId, roomId?}` で起動する。
+- 未ログイン時は日本語のログイン案内 AlertDialog（設定タブのアカウント、閉じる）を表示する。
+- ログイン中 + セッション Cookie ありなら `CookieStore.sessionCookieValue()` の値を WebView の `CookieManager` に `session=<value>; Path=/; Domain=flaxia.app; Secure; HttpOnly` で同期し（flush、値はログに出さない）、同じ WebView を公式 `https://flaxia.app/arcade/<postId>` へ切り替える。公式 Web の `MultiplayerManager` がルーム / チャット / 準備 / WebRTC P2P / リレーを処理する。
+- Web モードでは小さなバナー「公式 Web のマルチプレイ画面」を表示し、フォーカスモード / SWF の JS は注入しない。既存の許可リスト（`flaxia.app` / `*.flaxia.app`、外部 http(s) は外部ブラウザへ委譲、その他スキームはブロック）、プログレス / エラー / ライフサイクル、`BackHandler` を維持する。非 Web モード（サンドボックス / SWF）でも読み込み前に CookieManager の `flaxia.app` 向け stale `session` Cookie を削除する（プロセス終了時の漏えい対策）。Web モードの破棄時に `session=; Max-Age=0; Path=/; Domain=flaxia.app; Secure; HttpOnly` で Cookie を削除 + flush し、WebView を destroy する。`allowFileAccess = false`、`allowContentAccess = false`。
+- 上流にはネイティブ向けマルチプレイ API（`/api/multiplayer/*` の rooms / matchmaking / scores / socket-ticket、`wss://flaxia.app/api/ws/multiplayer`）が存在するが、**ネイティブロビー / WS ブリッジは実装していない**。公式 Web ページ + サンドボックス SDK に依存する。ログイン必須で、P2P / WebRTC の通信量が発生する場合がある。上流の `/api/multiplayer/*` と `wss` は参照のみ。
+
+### 設定 / テーマ / プロフィール編集（称号・表示名色・ヘッダー）
+
+- 設定タブ（`SettingsRoutes.ROUTE = "settings"`）はボトムバー 4 タブの「設定」（ホーム / アーケード / 通知 / 設定）に対応する。
+- テーマ: `data/preferences/AppPreferences.kt` が `SharedPreferences` `flaxia_app_prefs` の `theme_mode`（`SYSTEM` / `LIGHT` / `DARK`）を `StateFlow` で保持し永続化する。`MainActivity` が `ThemeMode` を `collectAsStateWithLifecycle` し、`FlaxiaPulseTheme(darkTheme = ...)` へ渡す。設定画面の 3 択 segmented button で即時切替・永続化。
+- 設定画面のセクション: アカウント（未ログイン: ログイン / 新規登録、ログイン済み: プロフィールカード + プロフィールを見る / プロフィールを編集 / 保存した投稿 / 予約投稿 / ログアウト確認）、表示（テーマ）、通知（バックグラウンド通知トグル。旧通知画面から移動。`POST_NOTIFICATIONS` 実行時許可フローとメッセージ）、Vault（`VaultSettingsSection`、状態・ロック解除・ロック）、カスタムスタンプ管理、Flaxia Crowd、サポート（バグを報告）、アプリ情報（`BuildConfig.VERSION_NAME`、免責、AGPL-3.0、Flaxia / GitHub リンク）。
+- プロフィール編集（`SettingsRoutes.PROFILE_EDIT_ROUTE = "account/edit"`、`ui/account/ProfileEditScreen.kt` / `ProfileEditViewModel.kt`）:
+  - `PATCH /api/users/me`（multipart）: `display_name`（≤50 文字、トリム後必須）、`bio`（≤200 文字）、`name_color`（空で解除。Flaxia+ または admin が必要。非 Plus は 403 `plus_required`）、`equipped_title_id`（空で解除。所有称号のみ選択可）、`header` ファイル（≤5MB、JPEG / PNG / GIF / WebP。クライアントはサイズ / MIME を検証）、`remove_header`（`true` でヘッダー削除）。保存後は `AuthRepository.refreshCurrentUser()` で `GET /api/me` を再取得して `AuthState` を更新する。
+  - `name_color` パレットは 12 色: `#ef4444`, `#f97316`, `#f59e0b`, `#84cc16`, `#22c55e`, `#10b981`, `#14b8a6`, `#06b6d4`, `#3b82f6`, `#6366f1`, `#8b5cf6`, `#ec4899`（`util/NameColors.kt` の `NAME_COLOR_PALETTE` / `normalizeNameColor`）。非 Plus にはロック表示 + 説明を出し、色は編集不可。
+  - 称号一覧: `GET /api/titles/me` → `{titles: [{id, icon?, name, name_ja?, description, description_ja?, sort_order?, awarded_at?, equipped}], equipped_title_id}`。個別装備 API は `PUT /api/titles/me/equipped {titleId: string|null}`（`buildEquipTitleJson` が明示的に `null` を送る）だが、ProfileEdit の保存は multipart の `equipped_title_id` に統合する。UI は所有称号の radio リスト（アイコン URL / テキストフォールバック、読み込み中 / エラー再試行 / 空表示）。
+  - UI はヘッダープレビュー / 画像選択 / 削除（`readBytesBounded(5MB)`）、アバター / 表示名 / 自己紹介、表示名色のライブプレビュー、称号選択を備える。**称号の獲得 / 解放は実装しない**（所有済み称号から選択のみ）。`language` / `ng_words` は編集しない。ヘッダー画像は `MediaUrls.headerUrl` でプロフィール画面上部にカバー表示する。
+
+### Flaxia Crowd バックグラウンド参加
+
+- オプトイン機能で、設定タブ内の `ui/crowd/CrowdSettingsSection.kt` のトグルのみで制御する（専用の Crowd ルート / 画面は作らない）。未ログイン時はトグル無効 + ログイン案内。
+- 同意確認: 同意未確認でトグル ON にすると全画面の同意シート（`CrowdConsentSheet`）を開き、公式の `https://flaxia.app/settings?category=crowd` を WebView で読み込む。アプリのセッション Cookie を `CookieStore.sessionCookieValue()` から `session=<value>; Path=/; Domain=flaxia.app; Secure; HttpOnly` で同期し（値はログに出さない、シート破棄時に期限切れ削除）、許可リスト（`flaxia.app` / `*.flaxia.app`）外は外部ブラウザへ委譲する。警告 / 開示文（モデルのダウンロードが数百MB〜1GB以上、通信・メモリ・バッテリー・発熱）を表示する。
+- 同意状態の検出: 約 1 秒間隔で JS `document.querySelector('.settings-switch').checked` を評価し、`'granted'` / `'ready'` / `'none'` を得る。`granted` で `consent_confirmed=true` を保存し、トグル ON 操作中ならシートを閉じてバックグラウンドサービスを開始する。`ready` なら `consent_confirmed=false`（公式ページで同意取り消し）。
+- バックグラウンド状態: `CrowdBackgroundController` が `SharedPreferences` `flaxia_crowd_prefs`（`background_enabled` / `consent_confirmed`）を管理。定数は `EXTRA_OPEN_SETTINGS = "open_settings"`、`CHANNEL_ID = "flaxia_crowd"`、`NOTIFICATION_ID = 2001`、`ACTION_START` / `ACTION_STOP`。`setEnabled(context, enabled): Boolean` は失敗時（FGS 開始不可など）に `background_enabled=false` へ戻す。コンテンツ / 停止の `PendingIntent` を提供。トグル OFF で停止。
+- `CrowdBackgroundService`:
+  - `AndroidManifest.xml`: `foregroundServiceType="specialUse"`、`android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE` プロパティ、権限 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `WAKE_LOCK` / `POST_NOTIFICATIONS`。
+  - 低重要度の常駐通知「Flaxia Crowd を実行中」（`ic_stat_notification`）+ 「停止」アクション。通知タップは `MainActivity` を `open_settings` extra 付きで開き、`MainActivity` が extra を消費して設定タブへ遷移させる。
+  - `PARTIAL_WAKE_LOCK`（`FlaxiaPulse:Crowd`）を取得。ライフサイクル終了 / 停止 / エラー時に解放。
+  - オフスクリーン WebView で公開 `https://flaxia.app/` を共有アプリ WebView データディレクトリ / localStorage で読み込み、公式 SPA のブートストラップが保存済み同意を使って `@flaxia/node` を自動開始する。`WebView.setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)`、JavaScript / DOM Storage 有効、`allowFileAccess=false`、`allowContentAccess=false`、http(s) かつ `flaxia.app` / `*.flaxia.app` のみ許可。`onRenderProcessGone` ではクラッシュせず `background_enabled=false` を保存して WebView を破棄しサービスを停止する。`START_NOT_STICKY`。破棄時に WebView と WakeLock を解放。
+  - 前面 / 背面の受け渡し: バックグラウンド開始時に同意シートの WebView は破棄され、バックグラウンド有効中は前景の同意 WebView を表示しない。
+- 制約: 公式設定ページがログイン必須のため Flaxia ログインが必要。ログイン済み実機でのランタイム FGS / 本格的なノード実行は未検証。モデルダウンロードは数百MB〜1GB以上になり得る。FGS `specialUse` は OS / Play ポリシーの影響を受ける場合がある。同意・警告文を UI に表示する。
 
 ### バックグラウンド通知
 
 - 実装は `work/NotificationPollScheduler.kt` と `work/NotificationPollWorker.kt`。WorkManager `PeriodicWorkRequestBuilder` で **15 分間隔**（`NetworkType.CONNECTED`）の一意な周期 work（`UNIQUE_WORK_NAME = "flaxia_notification_poll"`、`ExistingPeriodicWorkPolicy.UPDATE`）を登録する。FCM は使わない。R8 で Worker クラス名を保持するため、`app/proguard-rules.pro` に `NotificationPollWorker` の keep ルールを定義する。
+- 有効化トグルは**設定タブの通知セクション**（`SettingsScreen`）に置く（旧通知画面から移動）。Android 13 以降は `POST_NOTIFICATIONS` をトグル操作時に `ActivityResultContracts.RequestPermission` で要求し、拒否時は有効化しない。許可がない限り通知を投稿しない（`NotificationPollWorker.canPostNotifications` で確認）。
 - `GET /api/notifications` で通知を取得し、初回実行時は最新の `created_at`（なければ現在時刻）を最終確認時刻として保存して通知を出さない。以降は最終確認時刻より新しい未読通知があれば要約のローカル通知を投稿する（`NOTIFICATION_ID = 1001`、チャンネル `CHANNEL_ID = "flaxia_notifications"`、小アイコン `ic_stat_notification`）。`5xx` / `IOException` は `Result.retry()`。
 - 通知タップ用 `PendingIntent` は `MainActivity` への Intent に `EXTRA_OPEN_NOTIFICATIONS = "open_notifications"`（true）を付与する。`MainActivity` の `onCreate` / `onNewIntent` で extra を検出・削除し、通知タブ（`notifications` ルート）へ遷移させる。extra 名は `NotificationPollScheduler` の定数を使う。
 - 有効化状態と最終確認時刻は `MODE_PRIVATE` の `SharedPreferences`（`flaxia_push_prefs`）に保存する。画面表示中の既存の 60 秒間隔ポーリング（`repeatOnLifecycle(STARTED)`）は併用する。
-- `POST_NOTIFICATIONS` 権限（`AndroidManifest.xml`）を維持し、Android 13 以降は通知画面のトグル操作時に実行時許可を要求する。許可がない限り通知を投稿しない（`NotificationPollWorker.canPostNotifications` で確認）。
 
 ### メディア URL
 
@@ -194,30 +294,50 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
   - アバター: `avatar_key` があれば `https://flaxia.app/api/images/{avatar_key}`、`null` なら `https://flaxia.app/api/images/default-avatar`
   - 音声: `/api/audio/...`、動画: `/api/video/...`、ドキュメント: `/api/documents/...`
   - サムネイル: `thumbnailUrl(thumbnailKey)`（`thumbnail_key`）、画像: `imageUrl(imageKey)`（アンケート画像 `poll.imageKey`）、レガシー GIF: `legacyGifUrl(gifKey)`、ヘッダー: `headerUrl(headerKey)`
+  - カスタムスタンプ URL・称号アイコン等の API が返す相対 / 絶対 URL は `MediaUrls.resolveUrl` で解決する（`http(s)`、`//`、`/` 先頭、それ以外は `https://flaxia.app/` 基準）。`stamp_url` は `resolveUrl` 後に Coil で表示する。
   - 投稿 DTO の添付は `attachments[].r2_key` だが、アップロード API の入力は `{key, kind}` であり、`MediaUrls` の引数と混同しない。
 
 ### ユーザー / 通知 / エラー
 
 - プロフィール: `GET /api/users/:username` → `{user: {...}}`。フォロー: `POST /api/users/:username/follow` → `{following: true, followers_count, following_count}`。解除: `DELETE /api/users/:username/follow` → `{following: false, ...}`。
-- プロフィール編集: `PATCH /api/users/me` `{display_name (≤50 文字), bio (≤200 文字)}` → `{user}`。保存後は `GET /api/me` を `AuthRepository.refreshCurrentUser()` 経由で再取得し、`AuthState.LoggedIn` を更新する。表示名はトリム後に必須、自己紹介は空でも可。
+- プロフィール編集: `PATCH /api/users/me`（multipart、上記「設定 / テーマ / プロフィール編集」参照）。旧 JSON `{display_name, bio}` 経路（`updateProfile(displayName, bio)`）は互換のため残るが、画面は multipart を使用する。保存後は `AuthRepository.refreshCurrentUser()` 経由で `GET /api/me` を再取得する。
 - 通知: `GET /api/notifications` → `{notifications: [...], unread_count}` を画面表示中は **60 秒間隔**でポーリングする（通知に WebSocket はない）。一括既読: `POST /api/notifications/read-all`。バックグラウンドは上記 WorkManager の 15 分間隔。
-- エラーは `{"error":"message"}` 形式。HTTP 400 / 401 / 403 / 404 / 409 / 429 / 503 を型付き例外へ変換する。
-  - 401: 認証切れとして扱い、ログインを促す（Following タブなど）。
+- エラーは `{"error":"message"}` 形式。HTTP 400 / 401 / 403 / 404 / 409 / 429 / 503 を `ApiException(status, errorCode, message)` へ変換する。
+  - 401: 認証切れとして扱い、ログインを促す（フォロー中タブなど）。アップロード先ストレージの 401 はセッションを破棄しない。Vault の正しいパスワード / フレーズは 401 ではなくロック解除側で判定する。
+  - 409（Vault アイテム保存）: 鍵バージョン不一致（`KEY_CHANGED`）として再ロックし日本語メッセージを表示。Vault アイテム削除の 404 は無視する。
+  - 403 `plus_required` / `title_not_owned` / 409 スタンプ重複 / 429 レート制限 / バグ報告の各エラーコードは画面ごとに日本語メッセージへ変換する。
+  - 404: ゲーム投稿 / 通報対象 / 予約投稿の削除済みなどで表示を分ける。予約投稿の 409 はすでに公開済みとして日本語表示。
+  - 400（予約投稿編集）: 編集不可としてエラーを表示する（再スケジュール API なし）。
   - 429: 連打を抑え、待機を促すメッセージを表示する。
   - 410: `authentication_moved`。PKCE フローへ誘導する。
 - オフライン用のミューテーションキューや楽観的永続化は持たない。失敗時はエラー表示とリトライで対応する（トグルの楽観的更新は失敗時にロールバックする）。
-- 未実装 / 制約: Flaxia Mail（E2EE Vault のパスワード由来 KEK が必要なためスキップ）、DM（上流で削除済み）、FCM の真のプッシュ通知（WorkManager 15 分間隔で代替。上流の FCM 登録 API `{type:"fcm", endpoint:<token>}` は将来利用可能）。リンクプレビュー、通報 / バグ報告、カスタムスタンプ送信、称号 / 名前色 / ヘッダー編集、課金、Vault、マルチプレイも対象外。
+- 未実装 / 制約: Flaxia Mail（E2EE Vault のパスワード由来 KEK が必要なためスキップ）、DM（上流で削除済み）、FCM の真のプッシュ通知（WorkManager 15 分間隔で代替。上流の FCM 登録 API `{type:"fcm", endpoint:<token>}` は将来利用可能）、ネイティブのマルチプレイ WS / ロビー（サンドボックス JS ブリッジから公式 Web へのハンドオフで代替）、Vault の有効化 / プロビジョニング / 鍵ローテーション / リカバリーフレーズ生成 / デバイス鍵 / QR ペアリング（公式 Web で実施。アプリはロック解除・下書き・推薦プロファイルのみ。下書き保存は visibility `public` 固定、非 public の下書きは読み込み不可で削除のみ可）、予約投稿の編集 / 再スケジュール、称号の獲得 / 解放（所有称号の装備のみ）、複数選択アンケート、引用投稿の作成、課金、管理画面、iOS / デスクトップ対応。ログイン済み実機での Vault / 予約投稿 / おすすめクライアントランキング / マルチプレイハンドオフの実行検証は未実施。
 
 ## Android / Deep link
 
 - `app/src/main/AndroidManifest.xml` の `MainActivity` に `flaxia://auth/callback` の intent-filter（`scheme=flaxia`、`host=auth`、`path=/callback`、`category.BROWSABLE`、`launchMode=singleTask`）を維持する。`onNewIntent` でもディープリンクを処理する。
 - ディープリンク受信時は scheme / host / path と `code`・`state` の存在を検証する。
-- `MainActivity` は `onCreate` / `onNewIntent` で `NotificationPollScheduler.EXTRA_OPEN_NOTIFICATIONS`（`open_notifications`）extra を検出したら extra を削除し、通知タブへ遷移するシグナルを `FlaxiaPulseRoot`（`FlaxiaNavHost.kt`）へ渡す。通知タップ用 `PendingIntent` は `FLAG_IMMUTABLE` を付ける。
-- 権限は `INTERNET` と `POST_NOTIFICATIONS` のみ。`POST_NOTIFICATIONS` は Android 13（TIRAMISU）以降、通知画面のバックグラウンド通知トグルで `ActivityResultContracts.RequestPermission` により実行時要求し、拒否時は有効化しない。
-- `android:allowBackup="false"` を維持し、Cookie や通知設定をバックアップ対象に含めない。
-- ゲームプレイヤーは `GamePlayerScreen` の Android WebView を使い、ホスト許可リスト（`sandbox.flaxia.app` / `flaxia.app` / `*.flaxia.app`）を外れた URL は外部ブラウザへ委譲する。フルスクリーン表示（`onShowCustomView`）と戻る操作（`BackHandler` / 履歴戻り）を維持し、画面破棄時に WebView を破棄する。
-- テーマは Material 3（`ui/theme`）に従い、ダーク / ライト両対応を維持する。
+- `MainActivity` は `onCreate` / `onNewIntent` で `NotificationPollScheduler.EXTRA_OPEN_NOTIFICATIONS`（`open_notifications`）extra を検出したら extra を削除し、通知タブへ遷移するシグナルを `FlaxiaPulseRoot`（`FlaxiaNavHost.kt`）へ渡す。Crowd 通知タップ用の `CrowdBackgroundController.EXTRA_OPEN_SETTINGS`（`open_settings`）extra も同様に検出・削除し、設定タブ（`SettingsRoutes.ROUTE`）へ遷移させる。通知タップ用 `PendingIntent` は `FLAG_IMMUTABLE` を付ける。
+- `MainActivity` は `AppContainer.appPreferences.themeMode` を購読し、`FlaxiaPulseTheme(darkTheme = ...)` とログイン URL のテーマ引数に反映する。
+- 権限は `INTERNET`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`WAKE_LOCK`。`POST_NOTIFICATIONS` は Android 13（TIRAMISU）以降、設定画面のバックグラウンド通知トグルで `ActivityResultContracts.RequestPermission` により実行時要求し、拒否時は有効化しない。
+- `CrowdBackgroundService` は `exported="false"`、`foregroundServiceType="specialUse"`、`stopWithTask="false"`、`PROPERTY_SPECIAL_USE_FGS_SUBTYPE` プロパティ付きで Manifest に宣言する。
+- `android:allowBackup="false"` を維持し、Cookie・通知設定・Crowd 設定・テーマ設定をバックアップ対象に含めない。
+- ゲームプレイヤーは `GamePlayerScreen` の Android WebView を使い、ホスト許可リスト（`sandbox.flaxia.app` / `flaxia.app` / `*.flaxia.app`）を外れた URL は外部ブラウザへ委譲する。SWF の `shouldInterceptRequest` は main-frame の SWF プレイヤー URL のみ、Cookie なしクライアントで CSP を除去して返す。フルスクリーン表示（`onShowCustomView`）と戻る操作（`BackHandler` / 履歴戻り）を維持し、画面破棄時に WebView を破棄する。
+- サンドボックス連携マルチプレイ（`GamePlayerScreen` の `FlaxiaAndroidMultiplayer` JS ブリッジ + `MULTIPLAYER_BRIDGE_JS`）と Crowd 同意シートは WebView に `flaxia.app` のセッション Cookie を HttpOnly で同期し、破棄時に WebView の Cookie を削除する（`session=; Max-Age=0; ...` + flush）。Web モード破棄時の削除に加え、非 Web モード（サンドボックス / SWF）でも読み込み前に stale `session` Cookie を CookieManager から削除する。許可リスト外のホストは外部ブラウザへ委譲し、`allowFileAccess` / `allowContentAccess` を無効化する。JS ブリッジは 1 ページ読み込みにつき 1 回のみ発火し、1 回フラグは `onPageStarted` とログイン案内ダイアログを閉じたときにリセットする。Web モードではフォーカス / SWF JS を注入しない。
+- テーマは Material 3（`ui/theme`）に従い、ダーク / ライト両対応を維持する。設定画面のシステム / ライト / ダーク切替は即時反映・`flaxia_app_prefs` 永続化。
 - 文字列リソース・コンテンツ説明（`contentDescription`）を適切に設定し、アクセシビリティに配慮する。
+
+## テスト
+
+- JVM 単体テストは `app/src/test/java/io/github/mikan256/flaxiapulse/` に配置する。
+  - `data/api/`: `ApiModelsTest` / `PostExpansionModelsTest` / `ExtrasModelsTest` / `GameModelsTest` / `SearchModelsTest` / `UserProfileModelsTest` / `UserTitlesModelsTest` / `RecommendationModelsTest` / `ScheduledPostModelsTest`
+  - `data/auth/`: `PkceTest` / `AuthCallbackTest`
+  - `data/vault/`: `VaultCryptoTest` / `VaultManagerDraftTest` / `VaultManagerRecommendationTest`
+  - `data/repository/`: `MediaUploaderTest`
+  - `util/`: `MediaUrlsTest` / `MediaUrlsResolveTest` / `PostTextTest` / `TimeFormatTest` / `BoundedReadTest` / `LinkTextTest` / `NameColorsTest` / `UploadLimitsTest` / `RecommendationMathTest` / `ScheduledTimeTest`
+- テストは JVM 単体テスト群（`./gradlew testDebugUnitTest`）として整備済み。モデルパース、シリアライズ、PKCE / コールバック、URL 生成、テキスト検証、上限付き読み込み、リンク抽出、色パレット、アップロード上限、`MediaUploader` の単一 PUT / チャンク / リトライ / 例外、Vault 暗号（PBKDF2 既知ベクタ、AES-GCM コンテキスト束縛、ワイヤー形式、アイテム ID、リカバリーフレーズ正規化 / 語数、誤パスワード・誤フレーズ、エンベロープ検証）、Vault 下書き（Web 互換 JSON、visibility 正規化、ロック / 無効、保存・一覧・削除・鍵変更、壊れた項目のスキップ、解除中のロックアウト）、推薦プロファイル（TTL / 再構築 / フォールバック / 破損・次元不一致）、おすすめランキング（量子化デコード、正規化コサイン、加重平均、MMR、著者上限、安定タイブレーク）、予約投稿（ISO 8601 検証、UTC 正規化、365 日境界、モデル / シリアライズ）を検証する。
+- スライス完了時は `./gradlew testDebugUnitTest`、必要に応じて `compileDebugKotlin` / `assembleDebug`。統合後は `testDebugUnitTest assembleDebug assembleRelease` と `lintDebug` を実行する。機能スライスは他スライスのテストファイルを触らない。
+- エミュレータ / 実機スモークでは、設定タブ、テーマ永続化、プロフィール編集（ヘッダー / 色 / 称号）、Flaxia+ 上限 / チャンクアップロード、リンクプレビュー、通報、バグ報告、カスタムスタンプ、タイムライン 3 タブ（おすすめはログイン中 / Vault ロック解除 / ロック中 / 未ログイン各状態）、Vault ロック解除（パスワード / リカバリーフレーズ）と下書き保存 / 読み込み / 削除、予約投稿の作成 / 一覧 / 今すぐ公開 / 削除、アーケード縦スワイプフィード（Fresh / コメント / Bookmark / 共有）、SWF / サンドボックスゲーム、サンドボックス連携マルチプレイ（未ログイン案内 / ログイン後公式アーケード / 終了時 Cookie 破棄）、Crowd 同意シート / バックグラウンド通知、通知タップ遷移を確認する。
 
 ## セキュリティ / コミット
 
@@ -238,4 +358,4 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 - 本リポジトリのドキュメント:
   - 実装計画: [docs/PLAN.md](docs/PLAN.md)
   - 並列開発ガイド: [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md)
-  - スクリーンショット: [`docs/screenshots/`](docs/screenshots/)（タイムラインのライト / ダーク、スレッド、プロフィール、通知、アカウント / ログイン、拡張画面のアーケード / ゲームプレイヤー / 検索を追加済み）
+  - スクリーンショット: [`docs/screenshots/`](docs/screenshots/)（`timeline-light.png` / `timeline-dark.png`（3 タブ）、`thread-light.png`、`profile-light.png`、`notifications-light.png`、`search-light.png`、`arcade-light.png`（縦スワイプフィード）、`game-light.png`、`game-swf-light.png`、`settings-light.png`、`stamp-picker.png`）

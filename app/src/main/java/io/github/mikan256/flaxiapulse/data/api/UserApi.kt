@@ -2,7 +2,13 @@ package io.github.mikan256.flaxiapulse.data.api
 
 import io.github.mikan256.flaxiapulse.BuildConfig
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -34,4 +40,62 @@ suspend fun FlaxiaApi.uploadAvatar(bytes: ByteArray, contentType: String): Avata
         .post(bytes.toRequestBody(contentType.toMediaType()))
         .build()
     return decode(AvatarUploadResponse.serializer(), execute(request))
+}
+
+suspend fun FlaxiaApi.getMyTitles(): MyTitlesResponse =
+    decode(MyTitlesResponse.serializer(), get(urlBuilder("api", "titles", "me").build()))
+
+fun buildEquipTitleJson(titleId: String?): String =
+    FlaxiaJson.encodeToString(
+        JsonObject.serializer(),
+        buildJsonObject {
+            put("titleId", titleId?.let { JsonPrimitive(it) } ?: JsonNull)
+        },
+    )
+
+suspend fun FlaxiaApi.equipTitle(titleId: String?): EquippedTitleResponse {
+    val payload = buildEquipTitleJson(titleId)
+    val request = Request.Builder()
+        .url(urlBuilder("api", "titles", "me", "equipped").build())
+        .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+        .header("Accept", "application/json")
+        .put(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+        .build()
+    return decode(EquippedTitleResponse.serializer(), execute(request))
+}
+
+suspend fun FlaxiaApi.updateProfileMultipart(
+    request: ProfileUpdateRequest,
+    header: UploadableFile? = null,
+): UserResponse {
+    val body = MultipartBody.Builder()
+        .setType(MultipartBody.FORM)
+        .addFormDataPart("display_name", request.displayName)
+        .addFormDataPart("bio", request.bio)
+        .apply {
+            if (request.nameColor != null) {
+                addFormDataPart("name_color", request.nameColor)
+            }
+            if (request.equippedTitleId != null) {
+                addFormDataPart("equipped_title_id", request.equippedTitleId)
+            }
+            if (request.removeHeader) {
+                addFormDataPart("remove_header", "true")
+            }
+            if (header != null) {
+                addFormDataPart(
+                    "header",
+                    header.filename,
+                    header.bytes.toRequestBody(header.contentType.toMediaType()),
+                )
+            }
+        }
+        .build()
+    val httpRequest = Request.Builder()
+        .url(urlBuilder("api", "users", "me").build())
+        .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+        .header("Accept", "application/json")
+        .patch(body)
+        .build()
+    return decode(UserResponse.serializer(), execute(httpRequest))
 }

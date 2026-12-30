@@ -1,19 +1,25 @@
 package io.github.mikan256.flaxiapulse.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -26,11 +32,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -41,13 +49,18 @@ import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
 import kotlin.math.abs
 
+val FlaxiaCardShape = RoundedCornerShape(16.dp)
+val FlaxiaPillShape = RoundedCornerShape(50)
+val FlaxiaDialogShape = RoundedCornerShape(24.dp)
+val FlaxiaInputShape = RoundedCornerShape(14.dp)
+
 private val AvatarPalette = listOf(
     Color(0xFF16A34A),
     Color(0xFF2563EB),
-    Color(0xFF7C3AED),
+    Color(0xFF0E7490),
+    Color(0xFFB45309),
     Color(0xFFDB2777),
-    Color(0xFFEA580C),
-    Color(0xFF0891B2),
+    Color(0xFF4D7C0F),
 )
 
 fun parseNameColor(nameColor: String?): Color? {
@@ -117,16 +130,16 @@ fun UserIdentityRow(
         Text(
             text = displayName?.takeIf { it.isNotBlank() } ?: username,
             style = nameStyle,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             color = parseNameColor(nameColor) ?: MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
         if (badgeType == "flaxia_plus") {
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
             Surface(
-                shape = RoundedCornerShape(4.dp),
+                shape = FlaxiaPillShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Text(
@@ -135,16 +148,17 @@ fun UserIdentityRow(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
         }
         val title = titleNameJa?.takeIf { it.isNotBlank() } ?: titleName?.takeIf { it.isNotBlank() }
         if (title != null) {
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
             Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = FlaxiaPillShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Text(
                     text = title,
@@ -152,7 +166,7 @@ fun UserIdentityRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
         }
@@ -171,7 +185,7 @@ fun hashtagAnnotatedString(text: String): AnnotatedString {
                 }
                 val start = length
                 append(match.value)
-                addStyle(SpanStyle(color = primary, fontWeight = FontWeight.Medium), start, length)
+                addStyle(SpanStyle(color = primary, fontWeight = FontWeight.SemiBold), start, length)
                 last = match.range.last + 1
             }
             if (last < text.length) {
@@ -182,9 +196,68 @@ fun hashtagAnnotatedString(text: String): AnnotatedString {
 }
 
 @Composable
+fun PillTabRow(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = FlaxiaPillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .selectableGroup()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(FlaxiaPillShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        )
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelect(index) },
+                        )
+                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun LoadingState(modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+        CircularProgressIndicator(
+            modifier = Modifier.size(32.dp),
+            strokeWidth = 3.dp,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -197,17 +270,22 @@ fun ErrorState(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Spacer(Modifier.height(80.dp))
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = onRetry) {
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            shape = FlaxiaPillShape,
+            contentPadding = ButtonDefaults.ContentPadding,
+        ) {
             Text(stringResource(R.string.action_retry))
         }
     }
@@ -218,14 +296,25 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .width(36.dp)
+                    .height(3.dp)
+                    .clip(FlaxiaPillShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -243,14 +332,16 @@ fun InlineError(message: String, modifier: Modifier = Modifier) {
 fun EndOfListText(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
+            .fillMaxWidth()
+            .padding(vertical = 20.dp, horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = stringResource(R.string.timeline_end),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 0.8.sp,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -275,17 +366,30 @@ fun LoginPrompt(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        verticalArrangement = Arrangement.Center,
     ) {
+        Box(
+            modifier = Modifier
+                .width(36.dp)
+                .height(3.dp)
+                .clip(FlaxiaPillShape)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.height(16.dp))
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = onLogin) {
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onLogin,
+            shape = FlaxiaPillShape,
+            contentPadding = ButtonDefaults.ContentPadding,
+        ) {
             Text(stringResource(R.string.action_login))
         }
     }

@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -90,6 +91,53 @@ suspend fun FlaxiaApi.uploadBinary(uploadUrl: String, bytes: ByteArray, contentT
     execute(request)
 }
 
+private fun resolveUploadUrl(uploadUrl: String, vararg query: Pair<String, String>): HttpUrl {
+    val resolved = FlaxiaApi.BASE_URL.toHttpUrl().resolve(uploadUrl)
+        ?: throw IllegalArgumentException("Invalid upload URL")
+    return resolved.newBuilder().apply {
+        query.forEach { (name, value) -> addQueryParameter(name, value) }
+    }.build()
+}
+
+suspend fun FlaxiaApi.uploadPart(
+    uploadUrl: String,
+    uploadId: String,
+    part: Int,
+    parts: Int,
+    bytes: ByteArray,
+    contentType: String,
+) {
+    val url = resolveUploadUrl(
+        uploadUrl,
+        "uploadId" to uploadId,
+        "part" to part.toString(),
+        "parts" to parts.toString(),
+    )
+    val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+        .header("Accept", "application/json")
+        .put(bytes.toRequestBody(contentType.toMediaType()))
+        .build()
+    execute(request)
+}
+
+suspend fun FlaxiaApi.finalizeChunkedUpload(uploadUrl: String, uploadId: String, parts: Int) {
+    val url = resolveUploadUrl(
+        uploadUrl,
+        "uploadId" to uploadId,
+        "parts" to parts.toString(),
+        "finalize" to "1",
+    )
+    val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+        .header("Accept", "application/json")
+        .put(ByteArray(0).toRequestBody(null))
+        .build()
+    execute(request)
+}
+
 suspend fun FlaxiaApi.commitPost(request: CommitPostRequest): PostResponse =
     decode(
         PostResponse.serializer(),
@@ -97,6 +145,21 @@ suspend fun FlaxiaApi.commitPost(request: CommitPostRequest): PostResponse =
             urlBuilder("api", "posts", "commit").build(),
             json.encodeToString(request),
         ),
+    )
+
+suspend fun FlaxiaApi.commitScheduledPost(request: CommitPostRequest): PostResponse =
+    commitPost(request)
+
+suspend fun FlaxiaApi.getScheduledPosts(): ScheduledPostsResponse =
+    decode(
+        ScheduledPostsResponse.serializer(),
+        get(urlBuilder("api", "posts", "scheduled").build()),
+    )
+
+suspend fun FlaxiaApi.publishPostNow(postId: String): PostResponse =
+    decode(
+        PostResponse.serializer(),
+        postEmpty(urlBuilder("api", "posts", postId, "publish-now").build()),
     )
 
 suspend fun FlaxiaApi.prepareReplyUpload(

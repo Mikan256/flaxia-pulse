@@ -16,25 +16,31 @@ import io.github.mikan256.flaxiapulse.data.api.ReactionToggleResponse
 import io.github.mikan256.flaxiapulse.data.api.ReloadResponse
 import io.github.mikan256.flaxiapulse.data.api.ReplyCommitResponse
 import io.github.mikan256.flaxiapulse.data.api.SavedPostsPage
+import io.github.mikan256.flaxiapulse.data.api.ScheduledPostsResponse
 import io.github.mikan256.flaxiapulse.data.api.ThreadResponse
 import io.github.mikan256.flaxiapulse.data.api.UploadFileSpec
 import io.github.mikan256.flaxiapulse.data.api.commitPost
+import io.github.mikan256.flaxiapulse.data.api.commitScheduledPost
 import io.github.mikan256.flaxiapulse.data.api.createPost
 import io.github.mikan256.flaxiapulse.data.api.createReply
 import io.github.mikan256.flaxiapulse.data.api.deletePost
+import io.github.mikan256.flaxiapulse.data.api.finalizeChunkedUpload
 import io.github.mikan256.flaxiapulse.data.api.getBookmarks
 import io.github.mikan256.flaxiapulse.data.api.getFreshs
 import io.github.mikan256.flaxiapulse.data.api.getPost
 import io.github.mikan256.flaxiapulse.data.api.getPosts
+import io.github.mikan256.flaxiapulse.data.api.getScheduledPosts
 import io.github.mikan256.flaxiapulse.data.api.getThread
 import io.github.mikan256.flaxiapulse.data.api.preparePostUpload
 import io.github.mikan256.flaxiapulse.data.api.prepareReplyUpload
+import io.github.mikan256.flaxiapulse.data.api.publishPostNow
 import io.github.mikan256.flaxiapulse.data.api.toggleBookmark
 import io.github.mikan256.flaxiapulse.data.api.toggleFresh
 import io.github.mikan256.flaxiapulse.data.api.toggleReaction
 import io.github.mikan256.flaxiapulse.data.api.toggleReload
 import io.github.mikan256.flaxiapulse.data.api.updatePost
 import io.github.mikan256.flaxiapulse.data.api.uploadBinary
+import io.github.mikan256.flaxiapulse.data.api.uploadPart
 import io.github.mikan256.flaxiapulse.data.api.votePoll
 import io.github.mikan256.flaxiapulse.data.auth.AuthManager
 
@@ -89,13 +95,54 @@ class PostRepository(
         api.uploadBinary(uploadUrl, bytes, contentType)
     }
 
+    suspend fun uploadPart(
+        uploadUrl: String,
+        uploadId: String,
+        part: Int,
+        parts: Int,
+        bytes: ByteArray,
+        contentType: String,
+    ) {
+        api.uploadPart(uploadUrl, uploadId, part, parts, bytes, contentType)
+    }
+
+    suspend fun finalizeChunkedUpload(uploadUrl: String, uploadId: String, parts: Int) {
+        api.finalizeChunkedUpload(uploadUrl, uploadId, parts)
+    }
+
     suspend fun commitPost(
         postId: String,
         text: String,
         attachments: List<AttachmentInput>,
+        scheduledAt: String? = null,
     ): PostResponse = authedCall(authManager) {
-        api.commitPost(CommitPostRequest(postId = postId, text = text, attachments = attachments))
+        api.commitPost(
+            CommitPostRequest(
+                postId = postId,
+                text = text,
+                attachments = attachments,
+                scheduledAt = scheduledAt,
+            ),
+        )
     }
+
+    suspend fun createScheduledPost(text: String, scheduledAt: String): PostResponse =
+        authedCall(authManager) {
+            api.commitScheduledPost(
+                CommitPostRequest(
+                    postId = null,
+                    text = text,
+                    attachments = null,
+                    scheduledAt = scheduledAt,
+                ),
+            )
+        }
+
+    suspend fun getScheduledPosts(): ScheduledPostsResponse =
+        authedCall(authManager) { api.getScheduledPosts() }
+
+    suspend fun publishScheduledNow(postId: String): PostResponse =
+        authedCall(authManager) { api.publishPostNow(postId) }
 
     suspend fun prepareReplyUpload(
         postId: String,

@@ -8,14 +8,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.mikan256.flaxiapulse.data.api.ApiException
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
+import io.github.mikan256.flaxiapulse.data.repository.MediaUploader
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
-import io.github.mikan256.flaxiapulse.util.BoundedReadResult
+import io.github.mikan256.flaxiapulse.data.repository.UploadReadException
+import io.github.mikan256.flaxiapulse.data.repository.UploadTooLargeException
 import io.github.mikan256.flaxiapulse.util.PostText
-import io.github.mikan256.flaxiapulse.util.readBytesBounded
+import io.github.mikan256.flaxiapulse.util.UploadLimits
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,9 +112,12 @@ class ThreadViewModel(
                     _ui.update { it.copy(message = MESSAGE_ATTACHMENT_INVALID_KIND) }
                     return@launch
                 }
-                if (attachment.sizeBytes != null && attachment.sizeBytes > MAX_ATTACHMENT_BYTES) {
-                    _ui.update { it.copy(message = MESSAGE_ATTACHMENT_TOO_LARGE) }
-                    return@launch
+                if (attachment.sizeBytes != null) {
+                    val limits = uploadLimits()
+                    if (attachment.sizeBytes > limits.maxFileBytes) {
+                        _ui.update { it.copy(message = tooLargeMessage(limits.maxFileBytes)) }
+                        return@launch
+                    }
                 }
                 _ui.update { it.copy(replyAttachment = attachment) }
             } catch (e: CancellationException) {
@@ -151,17 +158,14 @@ class ThreadViewModel(
                         hashtags = PostText.extractHashtags(text),
                     )
                 } else {
-                    val result = readAttachmentResult(attachment)
-                    if (result == null) {
-                        _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_READ_FAILED) }
+                    val limits = uploadLimits()
+                    val sizeBytes = attachment.sizeBytes
+                    if (sizeBytes != null && sizeBytes > limits.maxFileBytes) {
+                        _ui.update { it.copy(replyError = tooLargeMessage(limits.maxFileBytes)) }
                         return@launch
                     }
-                    if (result !is BoundedReadResult.Success) {
-                        _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_TOO_LARGE) }
-                        return@launch
-                    }
-                    val bytes = result.bytes
-                    if (bytes.isEmpty()) {
+                    val resolver = contentResolver
+                    if (resolver == null) {
                         _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_READ_FAILED) }
                         return@launch
                     }
@@ -170,11 +174,14 @@ class ThreadViewModel(
                         filename = attachment.filename,
                         contentType = attachment.contentType,
                     )
-                    postRepository.uploadBinary(
+                    MediaUploader(postRepository).upload(
                         uploadUrl = prepare.gifUploadUrl,
-                        bytes = bytes,
                         contentType = attachment.contentType,
-                    )
+                        declaredSize = sizeBytes,
+                        maxFileBytes = limits.maxFileBytes,
+                    ) {
+                        resolver.openInputStream(Uri.parse(attachment.uri))
+                    }
                     postRepository.createReply(
                         postId = postId,
                         replyId = prepare.replyId,
@@ -205,6 +212,14 @@ class ThreadViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: UploadTooLargeException) {
+                _ui.update { it.copy(replyError = tooLargeMessage(e.maxBytes)) }
+            } catch (e: UploadReadException) {
+                _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_READ_FAILED) }
+            } catch (e: IOException) {
+                _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_READ_FAILED) }
+            } catch (e: ApiException) {
+                _ui.update { it.copy(replyError = e.toUserMessage()) }
             } catch (e: Exception) {
                 _ui.update { it.copy(replyError = e.toUserMessage()) }
             } finally {
@@ -424,16 +439,13 @@ class ThreadViewModel(
         }
     }
 
-    private suspend fun readAttachmentResult(attachment: PendingAttachment): BoundedReadResult? {
-        val resolver = contentResolver ?: return null
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                resolver.openInputStream(Uri.parse(attachment.uri))?.use {
-                    it.readBytesBounded(MAX_ATTACHMENT_BYTES.toInt())
-                }
-            }.getOrNull()
-        }
+    private fun uploadLimits(): UploadLimits {
+        val user = (authRepository.authState.value as? AuthState.LoggedIn)?.user
+        return UploadLimits.forUser(user)
     }
+
+    private fun tooLargeMessage(maxFileBytes: Long): String =
+        "ファイルサイズが大きすぎます（最大${maxFileBytes / MB}MB）"
 
     private fun readAttachment(resolver: ContentResolver, uri: Uri): PendingAttachment? {
         val filename = queryDisplayName(resolver, uri)
@@ -518,9 +530,8 @@ class ThreadViewModel(
     }
 
     companion object {
-        private const val MAX_ATTACHMENT_BYTES = 25L * 1024 * 1024
+        private const val MB = 1024L * 1024L
         private const val MESSAGE_ATTACHMENT_INVALID_KIND = "画像・音声・動画・PDF のみ添付できます"
-        private const val MESSAGE_ATTACHMENT_TOO_LARGE = "ファイルサイズが大きすぎます（最大25MB）"
         private const val MESSAGE_ATTACHMENT_READ_FAILED = "ファイルを読み込めませんでした"
 
         fun factory(
