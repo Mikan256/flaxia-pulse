@@ -3,7 +3,7 @@
 - 対象リポジトリ: `Mikan256/flaxia-pulse`
 - パッケージ名 / Application ID: `io.github.mikan256.flaxiapulse`
 - アプリ名: Flaxia Pulse
-- 文書ステータス: 初版（MVP 開発中）
+- 文書ステータス: 更新（MVP M0–M3 実装済み、M4 進行中）
 
 ## 1. 概要・背景・目的
 
@@ -63,68 +63,77 @@ Flaxia Pulse は、Flaxia（<https://flaxia.app/>）が公開している REST A
 
 | 画面 | 目的 | 主な操作 | 主な API | 想定ファイル |
 |---|---|---|---|---|
-| タイムライン（Timeline） | Global / Following の閲覧 | タブ切替、更新、追加読み込み、各トグル、投稿タップ、FAB で新規投稿 | `GET /api/posts`、`GET /api/posts?following=true`、各トグル | `ui/timeline/TimelineScreen.kt`、`TimelineViewModel.kt` |
-| スレッド（Thread） | 投稿詳細と返信一覧 | 返信一覧の閲覧、返信作成、各トグル、引用 / 返信先表示 | `GET /api/posts/:id/thread`、`GET /api/posts/:id`、返信作成 | `ui/thread/ThreadScreen.kt`、`ThreadViewModel.kt` |
-| 投稿作成（Composer） | 新規テキスト投稿 | テキスト入力（≤200 文字、カウンター表示）、送信、結果通知 | `POST /api/posts` | `ui/composer/ComposerScreen.kt`、`ComposerViewModel.kt` |
-| 返信作成（Reply） | スレッドへのテキスト返信 | テキスト入力（≤200 文字）、返信送信、結果通知 | `POST /api/posts/:id/replies/commit` | `ui/composer/ComposerScreen.kt`（Reply モード）、`ComposerViewModel.kt` |
-| プロフィール（Profile） | ユーザー情報と投稿一覧 | フォロー / フォロー解除、投稿一覧の閲覧と追加読み込み、スレッドへ遷移 | `GET /api/users/:username`、`GET /api/posts?username=`、follow / unfollow | `ui/profile/ProfileScreen.kt`、`ProfileViewModel.kt` |
-| 通知（Notifications） | 通知一覧と未読数 | 一覧更新、通知タップで関連スレッドへ遷移、すべて既読 | `GET /api/notifications`、`POST /api/notifications/read-all` | `ui/notifications/NotificationsScreen.kt`、`NotificationsViewModel.kt` |
-| ログイン（Login） | 認証の開始と結果表示 | ログイン開始（システムブラウザ起動）、処理中 / 失敗表示、再試行 | `https://auth.flaxia.app/login`、`POST /api/auth/flaxia/exchange`、`GET /api/me` | `ui/auth/LoginScreen.kt`、`AuthViewModel.kt` |
-| 設定 / Me（Settings） | アカウント情報とアプリ設定 | 現在のユーザー表示、プロフィールへ遷移、ログアウト、テーマ等の表示 | `GET /api/me`、`POST /api/auth/logout` | `ui/settings/SettingsScreen.kt`、`SettingsViewModel.kt` |
+| タイムライン（Timeline） | Global / Following の閲覧 | タブ切替、更新、追加読み込み、各トグル、投稿タップ、FAB で新規投稿 | `GET /api/posts`、`GET /api/posts?following=true`、各トグル | `ui/timeline/TimelineScreen.kt`、`TimelineViewModel.kt`、`TimelineRoutes.kt` |
+| スレッド（Thread） | 投稿詳細と返信一覧 | 返信一覧の閲覧、返信作成、各トグル、引用 / 返信先表示 | `GET /api/posts/:id/thread`、`GET /api/posts/:id`、返信作成 | `ui/thread/ThreadScreen.kt`、`ThreadViewModel.kt`、`ThreadRoutes.kt` |
+| 投稿作成（Composer） | 新規テキスト投稿 | テキスト入力（≤200 文字、カウンター表示）、送信、結果通知 | `POST /api/posts` | `ui/timeline/TimelineScreen.kt`（ComposerSheet）、`TimelineViewModel.kt` |
+| 返信作成（Reply） | スレッドへのテキスト返信 | テキスト入力（≤200 文字）、返信送信、結果通知 | `POST /api/posts/:id/replies/commit` | `ui/thread/ThreadScreen.kt`（返信入力）、`ThreadViewModel.kt` |
+| プロフィール（Profile） | ユーザー情報と投稿一覧 | フォロー / フォロー解除、投稿一覧の閲覧と追加読み込み、スレッドへ遷移 | `GET /api/users/:username`、`GET /api/posts?username=`、follow / unfollow | `ui/profile/ProfileScreen.kt`、`ProfileViewModel.kt`、`ProfileRoutes.kt` |
+| 通知（Notifications） | 通知一覧と未読数 | 一覧更新、通知タップで関連スレッドへ遷移、すべて既読 | `GET /api/notifications`、`POST /api/notifications/read-all` | `ui/notifications/NotificationsScreen.kt`、`NotificationsViewModel.kt`、`NotificationsRoutes.kt` |
+| アカウント / ログイン（Account） | 認証の開始と結果表示、アカウント情報 | ログイン開始（システムブラウザ起動）、処理中 / 失敗表示、再試行、プロフィールへ遷移、ログアウト | `https://auth.flaxia.app/login`、`POST /api/auth/flaxia/exchange`、`GET /api/me`、`POST /api/auth/logout` | `ui/account/AccountScreen.kt`、`AccountViewModel.kt`、`AccountRoutes.kt` |
 
 ## 4. システム構成
 
 ### 4.1 モジュール構成
 
-単一モジュール `app` とし、過剰なレイヤー分割や DI フレームワークは導入しない。Application クラス（`FlaxiaPulseApp.kt`）で依存を組み立て、Activity / ViewModel から利用する。
+単一モジュール `app` とし、過剰なレイヤー分割や DI フレームワークは導入しない。Application クラス（`FlaxiaPulseApp.kt`）の `AppContainer` で依存を組み立て、Activity / ViewModel から利用する。機能スライスごとにファイルを分離し、並列開発しやすい構成を維持する（[PARALLEL_DEVELOPMENT.md](PARALLEL_DEVELOPMENT.md)）。
 
 ```text
 app/src/main/java/io/github/mikan256/flaxiapulse/
-├── FlaxiaPulseApp.kt              # Application。OkHttp / Json / CookieJar / Repository の生成
+├── FlaxiaPulseApp.kt              # Application + AppContainer（統合担当）
 ├── MainActivity.kt                # 単一 Activity。Compose ルート、ディープリンク受信
 ├── data/
 │   ├── api/
-│   │   ├── FlaxiaApi.kt           # OkHttp ベースの API 呼び出し（GET/POST/DELETE、JSON 変換）
+│   │   ├── FlaxiaApi.kt           # OkHttp ベースの HTTP エンジン（Call.await、execute/get/post）
+│   │   ├── Json.kt                # FlaxiaJson 設定と共有シリアライザ
 │   │   ├── ApiException.kt        # HTTP エラー・ネットワークエラーの型付き表現
-│   │   └── model/
-│   │       ├── PostDto.kt         # Post、Attachment、PageResponse など
-│   │       ├── UserDto.kt         # User、Me、FollowResponse など
-│   │       └── NotificationDto.kt # Notification、NotificationList など
+│   │   ├── PostModels.kt          # Post / Attachment / PostPage / ThreadResponse / 作成・返信・トグル DTO
+│   │   ├── UserModels.kt          # User / UserResponse / FollowResponse
+│   │   ├── NotificationModels.kt  # NotificationItem / Actor / List
+│   │   ├── AuthModels.kt          # ExchangeRequest / Response
+│   │   ├── AuthApi.kt             # FlaxiaApi 拡張: exchange / me / logout
+│   │   ├── PostApi.kt             # FlaxiaApi 拡張: getPosts / getPost / getThread / createPost / createReply / toggle*
+│   │   ├── UserApi.kt             # FlaxiaApi 拡張: getUser / follow / unfollow
+│   │   └── NotificationApi.kt     # FlaxiaApi 拡張: getNotifications / markAllNotificationsRead
 │   ├── auth/
 │   │   ├── Pkce.kt                # code_verifier / code_challenge (S256) / state 生成
+│   │   ├── AuthState.kt           # 認証状態
 │   │   ├── CookieStore.kt         # OkHttp CookieJar（アプリ専用領域へ永続化）
-│   │   ├── AuthState.kt           # LoggedOut / LoggingIn / LoggedIn など
-│   │   └── AuthRepository.kt      # 認証フロー、exchange、logout、me、状態管理
+│   │   └── AuthManager.kt         # セッション管理・認証状態の保持・401 処理
 │   └── repository/
+│       ├── AuthCall.kt            # authedCall(authManager)（sessionVersion / stale-401 ガード）
+│       ├── AuthRepository.kt      # 認証フロー、exchange、logout、me、状態管理
 │       ├── PostRepository.kt      # タイムライン、スレッド、投稿、返信、トグル
 │       ├── UserRepository.kt      # プロフィール、ユーザー投稿、フォロー
 │       └── NotificationRepository.kt # 通知一覧、既読化
 ├── ui/
 │   ├── theme/                     # Color.kt / Theme.kt / Type.kt
-│   ├── navigation/                # FlaxiaNavHost.kt（ルート定義）
-│   ├── components/                # PostCard.kt、UserAvatar.kt、ErrorBanner.kt など
-│   ├── timeline/                  # TimelineScreen.kt / TimelineViewModel.kt
-│   ├── thread/                    # ThreadScreen.kt / ThreadViewModel.kt
-│   ├── composer/                  # ComposerScreen.kt / ComposerViewModel.kt
-│   ├── profile/                   # ProfileScreen.kt / ProfileViewModel.kt
-│   ├── notifications/             # NotificationsScreen.kt / NotificationsViewModel.kt
-│   ├── auth/                      # LoginScreen.kt / AuthViewModel.kt
-│   └── settings/                  # SettingsScreen.kt / SettingsViewModel.kt
+│   ├── navigation/FlaxiaNavHost.kt # NavHost + ボトムバー（統合担当）
+│   ├── components/                # Common.kt、PostCard.kt など
+│   ├── timeline/                  # TimelineScreen.kt / TimelineViewModel.kt / TimelineRoutes.kt
+│   ├── thread/                    # ThreadScreen.kt / ThreadViewModel.kt / ThreadRoutes.kt
+│   ├── profile/                   # ProfileScreen.kt / ProfileViewModel.kt / ProfileRoutes.kt
+│   ├── notifications/             # NotificationsScreen.kt / NotificationsViewModel.kt / NotificationsRoutes.kt
+│   └── account/                   # AccountScreen.kt / AccountViewModel.kt / AccountRoutes.kt（ログイン / ログアウト）
 └── util/
     ├── MediaUrls.kt               # 添付・アバターの URL 生成
-    ├── TextValidation.kt          # 投稿 / 返信テキストの検証（1–200 文字）
+    ├── PostText.kt                # 投稿 / 返信テキストの検証（1–200 文字）
     └── TimeFormat.kt              # ISO 8601 日時の表示整形
+
+app/src/main/res/values/
+├── strings.xml（共通）, strings_components.xml
+└── strings_timeline.xml, strings_thread.xml, strings_profile.xml, strings_notifications.xml, strings_account.xml
 ```
 
 ### 4.2 レイヤーと責務
 
 | レイヤー | 責務 | 使用技術 |
 |---|---|---|
-| `data/api` | HTTP 通信、JSON シリアライズ / デシリアライズ、エラー変換、`User-Agent` 付与、Cookie 自動付与 | OkHttp 5.5.1、kotlinx.serialization 1.13.0 |
-| `data/auth` | PKCE パラメータ生成、state 検証、系統的な Cookie 永続化、認証状態（StateFlow）、exchange / logout / me | OkHttp `CookieJar`、`SharedPreferences`（MODE_PRIVATE） |
-| `data/repository` | 画面から使いやすい suspend 関数の提供、ドメインモデルへの変換、URL ヘルパーの適用 | Kotlin Coroutines |
+| `data/api` | HTTP 通信、JSON シリアライズ / デシリアライズ、エラー変換、`User-Agent` 付与、Cookie 自動付与。domain 別の DTO と `FlaxiaApi` 拡張 API を分離 | OkHttp 5.5.1、kotlinx.serialization 1.13.0 |
+| `data/auth` | PKCE パラメータ生成、state 検証、Cookie の永続化、認証状態（StateFlow）、セッション管理（`AuthManager`） | OkHttp `CookieJar`、`SharedPreferences`（MODE_PRIVATE） |
+| `data/repository` | 画面から使いやすい suspend 関数の提供、ドメインモデルへの変換、URL ヘルパーの適用。認証必須呼び出しは `AuthCall.kt` の `authedCall` に集約し、`sessionVersion` と stale 401 ガードで認証切れを扱う | Kotlin Coroutines |
 | `ui`（ViewModel） | 画面状態（immutable な `XxxUiState`）の保持・更新、入力検証、リポジトリ呼び出し、エラーメッセージ化 | ViewModel + StateFlow |
-| `ui`（Compose） | 宣言的 UI、イベントの ViewModel への委譲、ナビゲーション | Jetpack Compose + Material 3、Navigation Compose、Coil 3 |
+| `ui`（Compose） | 宣言的 UI、イベントの ViewModel への委譲、ナビゲーション。各 feature は `*Routes.kt` にルート定義を持つ | Jetpack Compose + Material 3、Navigation Compose、Coil 3 |
+| `res/values` | 共通文字列は `strings.xml` / `strings_components.xml`、機能固有は `strings_<feature>.xml` に分離 | Android 文字列リソース |
 
 - API クライアントは OkHttp の `OkHttpClient` を 1 つ共有し、`CookieJar` として `CookieStore` を設定する。
 - JSON は `Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }` を基本設定とし、API 側のフィールド追加・欠損でクラッシュしないようにする。
@@ -196,7 +205,7 @@ sequenceDiagram
 
 ### 5.3 ログアウト
 
-1. 設定画面などから `POST /api/auth/logout` を呼ぶ。
+1. アカウント画面などから `POST /api/auth/logout` を呼ぶ。
 2. 成否にかかわらずローカルの Cookie をクリアし、`AuthState` を `LoggedOut` にする。
 3. タイムラインは Global に戻り、Following タブはログイン導線を表示する。
 
@@ -206,20 +215,20 @@ sequenceDiagram
 
 ## 6. API マッピング表
 
-ベース URL: `https://flaxia.app`。認証列は「必須」「任意（ログイン時は Cookie 送信）」「不要」。全リクエストに `User-Agent: FlaxiaPulse/<versionName>` を付与する。
+ベース URL: `https://flaxia.app`。認証列は「必須」「任意（ログイン時は Cookie 送信）」「不要」。全リクエストに `User-Agent: FlaxiaPulse/<versionName>`（`BuildConfig.VERSION_NAME`、`buildFeatures.buildConfig = true`）を付与する。
 
 | # | 用途 | メソッド | パス | 認証 | リクエスト | 主なレスポンス | 使用画面 / リポジトリ |
 |---|---|---|---|---|---|---|---|
 | 1 | ログイン交換 | POST | `/api/auth/flaxia/exchange` | 不要 | `{code, verifier}` | `200 {"success":true}` + `Set-Cookie: session=...` | AuthRepository |
 | 2 | ログアウト | POST | `/api/auth/logout` | 必須 | なし | 成功レスポンス | AuthRepository |
-| 3 | 現在のユーザー | GET | `/api/me` | 必須 | なし | `{user: {id, username, display_name, avatar_key, badge_type, name_color, equipped_title_id, title_name, title_name_ja, title_icon, ...}}` | AuthRepository / Settings |
+| 3 | 現在のユーザー | GET | `/api/me` | 必須 | なし | `{user: {id, username, display_name, avatar_key, badge_type, name_color, equipped_title_id, title_name, title_name_ja, title_icon, ...}}` | AuthRepository / Account |
 | 4 | タイムライン（Global） | GET | `/api/posts?limit=20&cursor=...` | 任意 | クエリ `limit`, `cursor` | `{posts: [...], next_cursor}`（返信を除く） | Timeline / PostRepository |
 | 5 | タイムライン（Following） | GET | `/api/posts?following=true&limit=20&cursor=...` | 必須（未ログインは 401） | クエリ `following=true`, `limit`, `cursor` | `{posts: [...], next_cursor}` | Timeline / PostRepository |
 | 6 | ユーザー投稿一覧 | GET | `/api/posts?username=<name>&limit=20&cursor=...` | 任意 | クエリ `username`, `limit`, `cursor` | `{posts: [...], next_cursor}` | Profile / PostRepository |
 | 7 | 投稿詳細 | GET | `/api/posts/:id` | 任意 | パス `id` | 投稿 | Thread / PostRepository |
 | 8 | スレッド | GET | `/api/posts/:id/thread` | 任意 | パス `id` | `{root, replies}` | Thread / PostRepository |
-| 9 | 投稿作成 | POST | `/api/posts` | 必須 | JSON `{text}`（1–200 文字） | `201 {id}` | Composer / PostRepository |
-| 10 | 返信作成 | POST | `/api/posts/:id/replies/commit` | 必須 | JSON `{replyId (UUID), text, hashtags: []}` | `{reply}` | Reply / PostRepository |
+| 9 | 投稿作成 | POST | `/api/posts` | 必須 | JSON `{text}`（1–200 文字） | `201 {id}` | Timeline（ComposerSheet）/ PostRepository |
+| 10 | 返信作成 | POST | `/api/posts/:id/replies/commit` | 必須 | JSON `{replyId (UUID), text, hashtags: []}` | `{reply}` | Thread（返信入力）/ PostRepository |
 | 11 | Fresh トグル | POST | `/api/posts/:id/fresh` | 必須 | なし | `{freshed, is_freshed, fresh_count}` | 各投稿カード / PostRepository |
 | 12 | Reload トグル | POST | `/api/posts/:id/reload` | 必須 | なし | `{reloaded, is_reloaded, reload_count}` | 各投稿カード / PostRepository |
 | 13 | Bookmark トグル | POST | `/api/posts/:id/bookmark` | 必須 | なし | `{bookmarked, is_bookmarked, bookmark_count}` | 各投稿カード / PostRepository |
@@ -238,7 +247,7 @@ sequenceDiagram
 | 動画 | `attachments[].kind == "video"` | `https://flaxia.app/api/video/{r2_key}` |
 | ドキュメント | `attachments[].kind == "document"` | `https://flaxia.app/api/documents/{r2_key}` |
 | アバター | `avatar_key` が非 null | `https://flaxia.app/api/images/{avatar_key}` |
-| アバター | `avatar_key` が null | `https://flaxia.app/api/default-avatar.png` |
+| アバター | `avatar_key` が null | `https://flaxia.app/api/images/default-avatar` |
 | ヘッダー画像 | `header_key` が非 null | `https://flaxia.app/api/images/{header_key}` |
 
 URL の組み立ては `util/MediaUrls.kt` に集約し、画面・ViewModel で文字列連結をしない。MVP では画像表示（Coil）のみを対象とし、音声・動画・ドキュメントは添付の存在表示またはリンク扱いに留める。
@@ -258,7 +267,7 @@ URL の組み立ては `util/MediaUrls.kt` に集約し、画面・ViewModel で
 
 DTO は kotlinx.serialization の `@Serializable` とし、API のフィールド名（snake_case）を `@SerialName` で対応付ける。省略可能・将来追加されうるフィールドにはデフォルト値を設定する。`Json { ignoreUnknownKeys = true }` により未知フィールドは無視する。
 
-### 7.1 Post（`data/api/model/PostDto.kt`）
+### 7.1 Post（`data/api/PostModels.kt`）
 
 | フィールド | 型 | 説明 |
 |---|---|---|
@@ -292,7 +301,7 @@ DTO は kotlinx.serialization の `@Serializable` とし、API のフィール�
 - `PostPage(posts: List<Post>, nextCursor: String? = null)`（`@SerialName("next_cursor")`）
 - `ThreadResponse(root: Post, replies: List<Post>)`
 
-### 7.2 User（`data/api/model/UserDto.kt`）
+### 7.2 User（`data/api/UserModels.kt`）
 
 | フィールド | 型 | 説明 |
 |---|---|---|
@@ -315,7 +324,7 @@ DTO は kotlinx.serialization の `@Serializable` とし、API のフィール�
 - `UserResponse(user: User)`（`GET /api/me`、`GET /api/users/:username`）
 - `FollowResponse(following: Boolean, followersCount: Int?, followingCount: Int?)`
 
-### 7.3 Notification（`data/api/model/NotificationDto.kt`）
+### 7.3 Notification（`data/api/NotificationModels.kt`）
 
 | フィールド | 型 | 説明 |
 |---|---|---|
@@ -353,48 +362,48 @@ sealed interface AuthState {
 
 ### 8.1 ナビゲーション構成
 
-Navigation Compose で単一 Activity 内にルートを定義する（`ui/navigation/FlaxiaNavHost.kt`）。
+Navigation Compose で単一 Activity 内にルートを定義する。ルート名・引数定義・遷移ヘルパーは各 feature の `*Routes.kt`（`TimelineRoutes.kt` / `ThreadRoutes.kt` / `ProfileRoutes.kt` / `NotificationsRoutes.kt` / `AccountRoutes.kt`）が所有し、`ui/navigation/FlaxiaNavHost.kt` は統合担当がそれらを接続する。
 
 ```text
 Timeline (start)
- ├─ Bottom bar: Timeline / Notifications / Settings(Me)
+ ├─ Bottom bar: Timeline / Notifications / Account
  ├─ Post タップ ──────────────▶ Thread(postId)
- │                               ├─ 返信作成 ─▶ Composer(replyTo = postId) ─成功─▶ Thread へ戻る
+ │                               ├─ 返信入力 ─成功─▶ Thread へ戻る
  │                               └─ ユーザー名 / アバター ─▶ Profile(username)
- ├─ FAB（新規投稿）───────────▶ Composer(create)
+ ├─ FAB（新規投稿）───────────▶ Timeline 内の ComposerSheet ─成功─▶ タイムライン更新
  ├─ 投稿者アバター / 名前 ─────▶ Profile(username)
- ├─ 通知タブ（未ログイン時は Login へ）
+ ├─ 通知タブ
  │    └─ 通知タップ ──────────▶ Thread(postId)（post_id がある場合）
- ├─ Settings / Me
- │    ├─ ログイン（未ログイン時）─▶ Login
- │    ├─ プロフィール ─────────▶ Profile(currentUsername)
- │    └─ ログアウト（確認ダイアログ）─▶ LoggedOut / Timeline へ
- └─ Following タブ / 各トグル / フォロー（未ログイン時）─▶ Login
+ ├─ Account（アカウント）
+ │    ├─ 未ログイン時 ─▶ ログイン / 新規登録（システムブラウザ）─▶ ディープリンクで復帰
+ │    ├─ ログイン済み ─▶ 現在のユーザー表示、プロフィールへ遷移
+ │    └─ ログアウト（確認ダイアログ）─▶ LoggedOut / 未ログイン状態へ
+ └─ Following タブ / 各トグル / フォロー（未ログイン時）─▶ Account（ログイン導線）
 ```
 
-ルート案（`ui/navigation/FlaxiaNavHost.kt`）:
+ルート一覧（定義は各 feature の `*Routes.kt`、接続は `ui/navigation/FlaxiaNavHost.kt`）:
 
 | ルート | 引数 | 画面 |
 |---|---|---|
-| `timeline` | なし | TimelineScreen |
-| `thread/{postId}` | `postId` | ThreadScreen |
-| `composer?replyTo={postId}` | `replyTo`（省略時は新規投稿） | ComposerScreen |
-| `profile/{username}` | `username` | ProfileScreen |
-| `notifications` | なし | NotificationsScreen |
-| `login` | 任意で `from` | LoginScreen |
-| `settings` | なし | SettingsScreen |
+| `timeline` | なし | TimelineScreen（`TimelineRoutes.kt`） |
+| `notifications` | なし | NotificationsScreen（`NotificationsRoutes.kt`） |
+| `account` | なし | AccountScreen（`AccountRoutes.kt`、未ログイン時はログイン UI を表示） |
+| `thread/{postId}` | `postId` | ThreadScreen（`ThreadRoutes.kt`） |
+| `profile/{username}` | `username` | ProfileScreen（`ProfileRoutes.kt`） |
+
+新規投稿（ComposerSheet）と返信入力は独立したルートを持たず、それぞれ Timeline 画面と Thread 画面の UI として実装する。
 
 ### 8.2 ディープリンク
 
 `MainActivity`（`launchMode="singleTask"`）が `onCreate` と `onNewIntent` の両方で Intent を処理する。`flaxia://auth/callback` を受け取った場合:
 
-1. `AuthViewModel` / `AuthRepository` にコールバックを渡す。
+1. `AccountViewModel` / `AuthRepository` にコールバックを渡す。
 2. `state` を検証し、`Exchanging` → `exchange` → `GET /api/me` の順に処理する。
-3. 成功時はログイン画面を閉じて元の画面（未指定ならタイムライン）へ戻る。失敗時はログイン画面にエラーと再試行を表示する。
+3. 成功時はログイン UI を閉じて元の画面（未指定ならタイムライン）へ戻る。失敗時はアカウント画面にエラーと再試行を表示する。
 
 ### 8.3 ログイン導線
 
-- 未ログインで認証必須操作を行った場合、操作を中断して `login` ルートへ遷移する。ログイン完了後は `from` があればその画面へ戻す。
+- 未ログインで認証必須操作を行った場合、操作を中断して `account` ルートへ遷移する。ログイン完了後は元の画面へ戻す。
 - Following タブは未ログイン時に「ログインして Following を見る」旨の空状態とログインボタンを表示する（401 を都度連打しない）。
 
 ## 9. ページネーションとカーソル
@@ -437,7 +446,7 @@ data class PagedState<T>(
 
 ### 10.2 入力検証
 
-- 投稿・返信テキストは 1–200 文字（`util/TextValidation.kt`）。空白のみの入力は送信不可。文字数は Kotlin の `String.length`（UTF-16 コード単位、JavaScript の `.length` と同等）で数え、サーバー側の制限と一致させる。改行を含む場合はカウンターに反映する。
+- 投稿・返信テキストは 1–200 文字（`util/PostText.kt`）。空白のみの入力は送信不可。文字数は Kotlin の `String.length`（UTF-16 コード単位、JavaScript の `.length` と同等）で数え、サーバー側の制限と一致させる。改行を含む場合はカウンターに反映する。
 - 200 文字を超える入力は送信ボタンを無効化し、残り文字数（超過時は超過分）を表示する。
 - ユーザー名等のパス引数は `URLEncoder` / `HttpUrl.Builder.addPathSegment` で安全にエンコードする。
 
@@ -445,7 +454,7 @@ data class PagedState<T>(
 
 - **依存最小化**: 必須ライブラリのみ（Compose、Lifecycle / Navigation、OkHttp、kotlinx.serialization、Coroutines、Coil）。Retrofit、Hilt / Koin、Room、WorkManager 等は導入しない。Material Icons は `material-icons-core` のみを使う。
 - **単一モジュール**: `app` のみ。ビルド設定と依存管理を `gradle/libs.versions.toml` に集約する。
-- **APK サイズ**: リリースビルドで R8（`isMinifyEnabled = true`、`isShrinkResources = true`）を有効化し、不要リソースを削減する。Coil は必要なコンポーネントのみを使い、アニメーション画像等の不要な拡張は追加しない。目標はリリース APK で 10 MB 台前半以下を目安とする。
+- **APK サイズ**: リリースビルドで R8（`isMinifyEnabled = true`、`isShrinkResources = true`）を有効化し、不要リソースを削減する。Coil は必要なコンポーネントのみを使い、アニメーション画像等の不要な拡張は追加しない。現在の署名なしリリース APK（`app-release-unsigned.apk`）は約 1.9 MB で、軽量性を維持している。
 - **画像**: Coil 3 + OkHttp ネットワーク層を利用し、メモリ / ディスクキャッシュを活用する。一覧では `AsyncImage` に表示サイズを指定してデコード負荷を抑え、アバターは円形クロップの共通コンポーネントにする。プレースホルダー / エラー画像を設定する。
 - **リスト**: `LazyColumn` に安定した `key`（投稿 ID 等）を指定し、ページサイズは 20 件。スクロール末尾から一定件数手前で追加読み込みを開始する。
 - **通信**: OkHttp のコネクションプールと HTTP/2 を共有する。ページネーションは 1 ページ 20 件に抑え、不要な再取得を避ける。通知ポーリングは 60 秒間隔で、画面表示中のみ実行する。
@@ -467,15 +476,14 @@ data class PagedState<T>(
 
 ### 13.1 JVM 単体テスト（`app/src/test/java/io/github/mikan256/flaxiapulse/...`）
 
-純粋ロジックと API パースを中心にテストする。実行コマンドは `./gradlew testDebugUnitTest`。
+純粋ロジックと API パースを中心にテストする。実行コマンドは `./gradlew testDebugUnitTest`。現状 6 ファイル・26 テストが通過している。
 
-- **認証まわり**（`data/auth/PkceTest.kt`）: RFC 7636 のテストベクタに一致する `code_challenge`（S256）の生成、verifier / state の長さ・文字種、state 不一致時の拒否、コールバック URL のパース（欠損・不正スキーム・host 違い）。
-- **テキスト検証**（`util/TextValidationTest.kt`）: 0 文字・空白のみ・1 文字・200 文字・201 文字、絵文字 / サロゲートペアを含む文字数、改行の扱い。
-- **メディア URL**（`util/MediaUrlsTest.kt`）: `avatar_key == null` で `/api/default-avatar.png`、非 null で `/api/images/{key}`、attachment の `kind` ごとのパス。
-- **JSON パース**（`data/api/ModelParsingTest.kt`）: 実際のレスポンス形式に基づく固定 JSON フィクスチャから `Post`、`PostPage`（`next_cursor` あり / なし）、`ThreadResponse`、`User`、`NotificationList`、`FollowResponse` をパースできること。未知フィールドの無視、null / 欠損のデフォルト値、`attachments` や `hashtags` の扱い。
-- **エラー変換**（`data/api/ApiExceptionTest.kt`）: `{"error":"..."}` と各 HTTP ステータス（400 / 401 / 403 / 404 / 409 / 410 / 429 / 503）から適切な例外・メッセージが得られること。
-- **ページネーション**（`ui/.../PagerTest.kt` または `util/PagerTest.kt`）: 次カーソルの受け渡し、終端判定、ID による重複排除、更新時のリセット。
-- **ViewModel / リポジトリ**（任意）: フェイクのリポジトリと `kotlinx-coroutines-test` で、読み込み・追加読み込み・エラー・トグルのロールバック・フォロー状態の更新を検証する。実 HTTP を使う場合は OkHttp の `Interceptor` によるフェイク応答、必要なら `mockwebserver3` をテスト依存に追加する。
+- **認証まわり**（`data/auth/PkceTest.kt`、`data/auth/AuthCallbackTest.kt`）: RFC 7636 のテストベクタに一致する `code_challenge`（S256）の生成、verifier / state の長さ・文字種、state 不一致時の拒否、コールバック URL のパース（欠損・不正スキーム・host 違い）。
+- **テキスト検証**（`util/PostTextTest.kt`）: 0 文字・空白のみ・1 文字・200 文字・201 文字、絵文字 / サロゲートペアを含む文字数、改行の扱い。
+- **メディア URL**（`util/MediaUrlsTest.kt`）: `avatar_key == null` で `/api/images/default-avatar`、非 null で `/api/images/{key}`、attachment の `kind` ごとのパス。
+- **JSON パース**（`data/api/ApiModelsTest.kt`）: 固定 JSON フィクスチャから `Post`、`PostPage`（`next_cursor` あり / なし）、`ThreadResponse`、`User`、`NotificationList`、`FollowResponse` をパースできること。未知フィールドの無視、null / 欠損のデフォルト値、`attachments` や `hashtags` の扱い。
+- **日時整形**（`util/TimeFormatTest.kt`）: ISO 8601 日時の表示整形。
+- 今後の拡充候補: エラー変換（`ApiException`）、ページネーション、ViewModel / リポジトリの状態遷移（`kotlinx-coroutines-test`、必要なら OkHttp `Interceptor` によるフェイク応答）。
 
 ### 13.2 ビルド / 静的チェック
 
@@ -498,56 +506,54 @@ data class PagedState<T>(
 
 ## 14. マイルストーン
 
-### M0: リポジトリ / スキャフォールド（完了見込み）
+### M0: リポジトリ / スキャフォールド（完了）
 
 - `.gitignore`、`LICENSE`（AGPL-3.0）、`README.md`、`docs/PLAN.md`、`AGENTS.md`、`.opencode/opencode.jsonc`、`.opencode/tui.json` の整備。
 - Gradle / Android プロジェクトの初期構成（`settings.gradle.kts`、`build.gradle.kts`、`gradle/libs.versions.toml`、`app/build.gradle.kts`、Manifest、テーマ、文字列リソース）。
 - Git 初期化、GitHub リポジトリ作成、初回コミット。
+- 並列開発ガイド（`docs/PARALLEL_DEVELOPMENT.md`）と `.opencode/opencode.jsonc` の instructions 更新。
 
-### M1: データ層 + 認証
+### M1: データ層 + 認証（完了）
 
-- `data/api/model/*`（Post / User / Notification の DTO とレスポンスラッパー）。
-- `data/api/FlaxiaApi.kt`（OkHttp クライアント、`User-Agent`、JSON 設定、`ApiException` 変換）。
-- `data/auth/Pkce.kt`、`CookieStore.kt`、`AuthState.kt`、`AuthRepository.kt`。
-- `ui/auth/LoginScreen.kt`、`AuthViewModel.kt`、`AndroidManifest.xml` のディープリンク処理、`MainActivity.kt` の `onNewIntent`。
-- 単体テスト: PKCE、コールバック検証、モデルパース、エラー変換。
+- `data/api/PostModels.kt` / `UserModels.kt` / `NotificationModels.kt` / `AuthModels.kt`（DTO とレスポンスラッパー）、`Json.kt`、`ApiException.kt`。
+- `data/api/FlaxiaApi.kt`（OkHttp エンジン、`User-Agent`、JSON 設定、`ApiException` 変換）と domain 別拡張（`AuthApi.kt` / `PostApi.kt` / `UserApi.kt` / `NotificationApi.kt`）。
+- `data/auth/Pkce.kt`、`CookieStore.kt`、`AuthState.kt`、`AuthManager.kt`、`data/repository/AuthRepository.kt`、`AuthCall.kt`。
+- `ui/account/AccountScreen.kt` / `AccountViewModel.kt` / `AccountRoutes.kt`、`AndroidManifest.xml` のディープリンク処理、`MainActivity.kt` の `onNewIntent`。
+- 単体テスト: PKCE、コールバック検証、モデルパース。
 
-### M2: タイムライン + スレッド + 投稿 / 返信
+### M2: タイムライン + スレッド + 投稿 / 返信（完了）
 
 - `data/repository/PostRepository.kt`（タイムライン、スレッド、投稿作成、返信、各トグル）。
-- `ui/timeline/TimelineScreen.kt` / `TimelineViewModel.kt`（Global / Following タブ、ページネーション、更新）。
-- `ui/thread/ThreadScreen.kt` / `ThreadViewModel.kt`。
-- `ui/composer/ComposerScreen.kt` / `ComposerViewModel.kt`（新規投稿 / 返信）。
+- `ui/timeline/TimelineScreen.kt` / `TimelineViewModel.kt` / `TimelineRoutes.kt`（Global / Following タブ、ページネーション、更新、ComposerSheet）。
+- `ui/thread/ThreadScreen.kt` / `ThreadViewModel.kt` / `ThreadRoutes.kt`（返信入力）。
 - `ui/components/` の投稿カード、アバター、ローディング / エラー表示。
-- 単体テスト: ページネーション、テキスト検証、トグル状態更新。
+- 単体テスト: テキスト検証、日時整形、メディア URL、モデルパース。
 
-### M3: プロフィール + 通知 + 仕上げ
+### M3: プロフィール + 通知 + 仕上げ（完了）
 
-- `data/repository/UserRepository.kt`（プロフィール、ユーザー投稿、フォロー / フォロー解除）。
-- `ui/profile/ProfileScreen.kt` / `ProfileViewModel.kt`。
-- `data/repository/NotificationRepository.kt`、`ui/notifications/NotificationsScreen.kt` / `NotificationsViewModel.kt`（60 秒ポーリング、既読化）。
-- `ui/settings/SettingsScreen.kt` / `SettingsViewModel.kt`（Me、ログアウト）。
-- UI 状態の整理、空状態・エラー状態・アクセシビリティ・ダークテーマ対応、ナビゲーションの仕上げ。
+- `data/repository/UserRepository.kt`（プロフィール、ユーザー投稿、フォロー / フォロー解除）と `ui/profile/ProfileScreen.kt` / `ProfileViewModel.kt` / `ProfileRoutes.kt`。
+- `data/repository/NotificationRepository.kt`、`ui/notifications/NotificationsScreen.kt` / `NotificationsViewModel.kt` / `NotificationsRoutes.kt`（60 秒ポーリング、既読化）。
+- `ui/account/` に統合したアカウント / ログイン / ログアウト UI。
+- UI 状態の整理、空状態・エラー状態・アクセシビリティ・ダークテーマ対応、ナビゲーションの仕上げ、feature 別 `strings_*.xml` への分離。
 
-### M4: ビルド / テスト / リリース準備
+### M4: ビルド / テスト / リリース準備（進行中）
 
-- `./gradlew testDebugUnitTest`、`./gradlew assembleDebug`、`./gradlew lintDebug` の通過。
-- リリースビルド設定（R8 / リソース縮小、ProGuard ルールの確認）と APK サイズ確認。
-- 実機 / エミュレータでのスモークテスト、スクリーンショットの追加（README 更新）。
-- バージョン `0.1.0`、タグ / リリースノート作成。AGPL-3.0 の表示確認。
+- 完了: `./gradlew testDebugUnitTest`（26 テスト）、`./gradlew assembleDebug`、`./gradlew assembleRelease`（R8 / リソース縮小有効、unsigned APK 約 1.9 MB）、`./gradlew lintDebug` の確認。
+- 完了: README / ドキュメント整備、スクリーンショットの `docs/screenshots/` 追加（タイムラインのライト / ダーク、スレッド、プロフィール、通知、アカウント / ログイン）。
+- 残り: 実機 / エミュレータでの本番アカウントによるログインスモークテスト、リリース署名設定、バージョン `0.1.0` のタグ / リリースノート作成、AGPL-3.0 表示の最終確認。
 
 ## 15. リスクと対応
 
 | リスク | 影響 | 対応 |
 |---|---|---|
-| 上流の認証 API 変更（`auth.flaxia.app` の URL / パラメータ変更、410 `authentication_moved` の再発） | ログイン不能 | 旧 SRP へフォールバックせず、PKCE フローを単一経路として維持する。410 は専用エラーで表示し、上流 `docs/auth-redirect.md` / `docs/auth-authority-transition.md` の変更を追う。認可 URL の組み立てを 1 箇所（`data/auth/AuthRepository.kt`）に集約する。 |
+| 上流の認証 API 変更（`auth.flaxia.app` の URL / パラメータ変更、410 `authentication_moved` の再発） | ログイン不能 | 旧 SRP へフォールバックせず、PKCE フローを単一経路として維持する。410 は専用エラーで表示し、上流 `docs/auth-redirect.md` / `docs/auth-authority-transition.md` の変更を追う。認可 URL の組み立てを 1 箇所（`data/repository/AuthRepository.kt`）に集約する。 |
 | レート制限（429）・一時的な 503 | 操作失敗、ポーリング過多 | ページサイズ 20、通知は 60 秒間隔、トグル連打を抑止する。429 時は待機メッセージを表示し、通知ポーリングの間隔を指数的に延ばす。書き込みキューは持たず、ユーザーによる再試行に委ねる。 |
-| 投稿 / 返信の文字数制限（200 文字）の解釈違い | 400 エラー、入力不能 | `util/TextValidation.kt` でサーバーと同じ UTF-16 コード単位（`String.length`）で 1–200 文字を検証し、カウンターを表示する。境界値の単体テストを用意する。 |
+| 投稿 / 返信の文字数制限（200 文字）の解釈違い | 400 エラー、入力不能 | `util/PostText.kt` でサーバーと同じ UTF-16 コード単位（`String.length`）で 1–200 文字を検証し、カウンターを表示する。境界値の単体テストを用意する。 |
 | メディア URL の誤生成・壊れた画像 | 画像が表示されない | `util/MediaUrls.kt` に URL 生成を集約し、単体テストで `avatar_key == null` や添付 kind ごとのパスを検証する。Coil のエラープレースホルダーを表示する。 |
 | API 仕様のドリフト（フィールド追加・欠損・型変更） | クラッシュ | `ignoreUnknownKeys = true`、`explicitNulls = false`、デフォルト値、`coerceInputValues` を利用し、パースのフィクスチャテストを CI / ローカルで回す。 |
 | AGPL-3.0 ライセンス | 配布・公開時の義務違反 | リポジトリを公開し、`LICENSE` と著作権表示を維持する。派生配布時は対応するソースを提供する。依存ライブラリのライセンス（Apache-2.0 等）との互換性を確認する。 |
 | セッション Cookie の漏えい・ディープリンクの悪用 | アカウント乗っ取り | Cookie はアプリ専用領域に保存しログ出力しない。`allowBackup=false`。ディープリンクは `flaxia://auth/callback` に限定し、state 不一致時は交換しない。接続先を `https://flaxia.app` / `https://auth.flaxia.app` に固定する。 |
-| 同時開発によるファイル競合 | ビルド破損、コミット混入 | 各自の担当ファイルを明確にし、`git add -A` を避けてパスを明示してコミットする。Gradle 設定はビルド担当が管理する。 |
+| 同時開発によるファイル競合 | ビルド破損、コミット混入 | 機能スライスごとの所有権マップと共有ファイルの統合担当制限を [PARALLEL_DEVELOPMENT.md](PARALLEL_DEVELOPMENT.md) で運用する。サブエージェントは担当パス外を編集せず、`git add -A` を避けてパスを明示して統合担当がコミットする。 |
 | 上流の公開停止・利用規約変更 | アプリ利用不可 | 非公式クライアントである旨と利用者責任を README に明記する。API 変更時は速やかに追従または開発停止を判断する。 |
 
 ## 16. 将来拡張
@@ -560,3 +566,20 @@ MVP 完成後に検討する機能（今回の実装範囲外）:
 - **ブックマーク / Fresh 一覧**: `GET /api/bookmarks`、`GET /api/freshs` による保存済み投稿の一覧画面。
 - **検索**: 投稿・ユーザー検索（上流 API の対応状況を確認）。
 - **その他**: 引用投稿・リアクション・編集 / 削除・投票・トレンド / おすすめタイムライン・テーマ設定の永続化・複数アカウント・ウィジェット・共有シート対応。
+
+## 並列開発戦略
+
+開発速度を上げるため、本プロジェクトはサブエージェントを並列に動かすことを前提に、衝突を構造で防ぐ。詳細な所有権マップ・依頼テンプレート・タスクグラフ例は [PARALLEL_DEVELOPMENT.md](PARALLEL_DEVELOPMENT.md) を参照。
+
+- **ワークストリーム分解**: Core 基盤（`FlaxiaApi.kt` エンジン部 / `Json.kt` / `ApiException.kt` / `data/auth/**` / `AuthCall.kt` / ビルド設定）、Post data、User data、Notification、Auth / Account UI、Timeline UI、Thread UI、Profile UI、Shared UI、Integration、QA / Release に分ける。
+- **インターフェース先行**: DTO（`*Models.kt`）、`FlaxiaApi` 拡張関数（`*Api.kt`）、Repository の suspend 関数、feature-local な `*Routes.kt` のルート名・引数、`strings_<feature>.xml` の文字列名を先に確定してから、各スライスを互いに素なパスで並列実装する。
+- **共有ファイルは統合担当のみ**: `FlaxiaPulseApp.kt`（`AppContainer`）、`MainActivity.kt`、`ui/navigation/FlaxiaNavHost.kt`、`data/api/FlaxiaApi.kt`（エンジン部）、`gradle/libs.versions.toml`、`app/build.gradle.kts`、`AndroidManifest.xml`、`proguard-rules.pro`、`ui/theme/**`、`res/values/strings.xml`、`README.md`、`AGENTS.md`、`docs/**`、`.opencode/**`。機能スライスはこれらを編集せず、変更が必要なら統合タスクへ依頼する。
+- **タスクグラフによる依存管理**: `taskwrite` で「契約確定 → Core 基盤 → 各機能スライス → 統合（AppContainer / NavHost / strings）→ 検証・レビュー・QA」の依存関係を定義し、並列実行可能なタスクを同時に走らせる。ブロック時は理由を記録して統合担当へエスカレーションする。
+- **検証とリリース**: スライス単位はコンパイル / テスト、統合後は `./gradlew testDebugUnitTest assembleDebug assembleRelease`（必要に応じて `lintDebug`）とエミュレータスモークで確認する。
+
+### 現在の実装状況
+
+- MVP M0–M3 は実装済み。JVM 単体テスト（26 テスト）とデバッグ / リリースビルド（R8 有効の unsigned APK、約 1.9 MB）を確認済み。
+- ドキュメント（`README.md`、`docs/PLAN.md`、`AGENTS.md`、`docs/PARALLEL_DEVELOPMENT.md`）と `.opencode/opencode.jsonc` の instructions を更新済み。
+- スクリーンショットは `docs/screenshots/` に追加済み（タイムラインのライト / ダーク、スレッド、プロフィール、通知、アカウント / ログイン）。
+- 残タスク: 実機 / エミュレータでの本番アカウントによるログインスモークテスト、リリース署名設定、バージョン `0.1.0` のタグ / リリースノート作成。

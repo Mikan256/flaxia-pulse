@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_register">新規登録</string>
+    <string name="action_logout">ログアウト</string>
+    <string name="action_view_profile">プロフィールを見る</string>
+    <string name="account_title">アカウント</string>
+    <string name="account_login_heading">Flaxia にログイン</string>
+    <string name="account_login_description">Flaxia のアカウントでログインします。\nシステムのブラウザが開きます。</string>
+    <string name="account_login_hint">ログイン後、ブラウザからアプリに自動で戻ります</string>
+    <string name="account_checking">認証状態を確認中…</string>
+    <string name="account_disclaimer">Flaxia の非公式クライアントです</string>
+    <string name="account_app_version">Flaxia Pulse 0.1.0</string>
+    <string name="account_loading_failed_browser">ブラウザを開けませんでした</string>
+</resources>

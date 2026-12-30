@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flaxia Pulse</string>
+    <string name="nav_home">ホーム</string>
+    <string name="nav_notifications">通知</string>
+    <string name="nav_account">アカウント</string>
+    <string name="action_back">戻る</string>
+    <string name="action_retry">再試行</string>
+    <string name="action_login">ログイン</string>
+</resources>

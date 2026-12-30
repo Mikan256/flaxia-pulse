@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_follow">フォロー</string>
+    <string name="action_following">フォロー中</string>
+    <string name="action_unfollow">フォロー解除</string>
+    <string name="profile_posts_empty">投稿はまだありません</string>
+    <string name="profile_title">プロフィール</string>
+    <string name="posts_count_format">%1$d 投稿</string>
+    <string name="followers_count_format">%1$d フォロワー</string>
+    <string name="following_count_format">%1$d フォロー中</string>
+</resources>

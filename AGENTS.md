@@ -8,6 +8,17 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Androi
 
 実装計画の詳細は [docs/PLAN.md](docs/PLAN.md) を参照してください。
 
+## 並列開発の推進（サブエージェント活用）
+
+独立した作業は積極的にサブエージェントへ並列委任し、調査（`explore` / `librarian`）も並列化します。衝突を構造で防ぐため、以下を必ず守ってください。
+
+- **作業開始前に担当スライスと編集禁止パスを明記する。** 機能スライス外のファイルは編集しない。
+- **共有ファイルは統合担当のみが編集する。** 対象: `FlaxiaPulseApp.kt`（`AppContainer`）、`MainActivity.kt`、`ui/navigation/FlaxiaNavHost.kt`、`data/api/FlaxiaApi.kt`（エンジン部）、`gradle/libs.versions.toml`、`app/build.gradle.kts`、`AndroidManifest.xml`、`proguard-rules.pro`、`ui/theme/**`、`res/values/strings.xml`、`README.md`、`docs/**`、`AGENTS.md`、`.opencode/**`。
+- **インターフェース（DTO・API 拡張シグネチャ・Repository・Route 名・文字列名）を先行して確定する。** 機能スライスはその契約に向けて互いに素なパスで並列実装する。
+- **依存関係は `taskwrite` のタスクグラフで管理する。** 契約確定 → Core 基盤 → 各機能スライス → 統合（AppContainer / NavHost / strings）→ 検証・レビュー・QA の順に依存を定義する。
+- **commit / push は統合担当のみ。** サブエージェントは commit / push せず、変更を作業ツリーに残して報告する。
+- 詳細な所有権マップ、依頼テンプレート、タスクグラフ例は [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md) を参照。
+
 ## 技術スタックとバージョン
 
 | 項目 | バージョン / 内容 |
@@ -16,7 +27,7 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Androi
 | Kotlin | 2.5.0 |
 | Gradle | 9.9.4（Gradle Wrapper） |
 | Compose BOM | 2026.12.00（Material 3） |
-| compileSdk / targetSdk | 37 / 37 |
+| compileSdk / targetSdk | 37（compileSdkMinor 1）/ 37 |
 | minSdk | 26 |
 | OkHttp | 5.5.1 |
 | kotlinx.serialization | 1.13.0 |
@@ -24,9 +35,11 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用する軽量 Androi
 | UI アーキテクチャ | ViewModel + StateFlow（immutable な UiState） |
 | パッケージ名 | `io.github.mikan256.flaxiapulse` |
 
-- 依存バージョンの正は `gradle/libs.versions.toml` です。新規依存は最小限にし、必ず `libs.versions.toml` に追加してください。
+- 依存バージョンの正は `gradle/libs.versions.toml` です。新規依存は最小限にし、必ず `libs.versions.toml` に追加してください（編集は統合担当のみ）。
 - Retrofit は使いません（OkHttp + kotlinx.serialization を直接利用）。
-- DI フレームワーク（Hilt / Koin 等）は導入せず、`FlaxiaPulseApp` / 手動の container で組み立てます。
+- DI フレームワーク（Hilt / Koin 等）は導入せず、`FlaxiaPulseApp` / 手動の `AppContainer` で組み立てます。
+- `buildFeatures.buildConfig = true` で `BuildConfig.VERSION_NAME` を生成し、`User-Agent: FlaxiaPulse/<versionName>` に使用します。
+- リリースビルドは R8 有効（`isMinifyEnabled = true`、`isShrinkResources = true`、`proguard-rules.pro`）。署名未設定のため unsigned APK が出力されます（約 1.9 MB）。
 
 ## ビルド環境
 
@@ -44,6 +57,7 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 ./gradlew assembleDebug       # デバッグ APK のビルド
 ./gradlew testDebugUnitTest   # JVM 単体テスト
 ./gradlew lintDebug           # Android Lint
+./gradlew assembleRelease     # リリース APK（R8 有効・署名なし）
 ./gradlew installDebug        # 接続端末へのインストール（任意）
 ```
 
@@ -53,17 +67,24 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 - 画面は ViewModel + StateFlow で状態管理し、UI に公開する状態はイミュータブルな `data class`（`XxxUiState`）とする。Compose 側は `collectAsStateWithLifecycle()` で購読する。
 - ネットワークは OkHttp + kotlinx.serialization（`Json { ignoreUnknownKeys = true; explicitNulls = false }` を基本）で行う。API レスポンス DTO と UI モデルは分離し、未知フィールドや欠損フィールドで落ちないようにデフォルト値を持たせる。
 - 画像表示は Coil 3（`AsyncImage` / `SubcomposeAsyncImage`）を使う。
-- パッケージ構成:
-  - `data/api` — OkHttp クライアントラッパー、DTO、API 例外・エラー変換
-  - `data/auth` — PKCE、CookieJar / クッキー永続化、認証状態
-  - `data/repository` — 投稿・ユーザー・通知・認証のリポジトリ
-  - `ui/<feature>` — 画面（`XxxScreen.kt`）と `XxxViewModel.kt`
-  - `ui/components` — 共通コンポーネント（投稿カード、アバター等）
-  - `ui/navigation` — NavHost とルート定義
-  - `util` — メディア URL 生成、日時整形、テキスト検証などの純粋関数
+- パッケージ構成（機能スライス構成）:
+  - `FlaxiaPulseApp.kt` / `MainActivity.kt` — `Application` + `AppContainer`、ディープリンク受信（統合担当）。
+  - `data/api` — `FlaxiaApi.kt`（HTTP エンジン）、`Json.kt`（`FlaxiaJson` 設定・共有シリアライザ）、`ApiException.kt`、domain 別モデル（`PostModels.kt` / `UserModels.kt` / `NotificationModels.kt` / `AuthModels.kt`）、domain 別 API 拡張（`PostApi.kt` / `UserApi.kt` / `NotificationApi.kt` / `AuthApi.kt`）。エンドポイントは `FlaxiaApi.kt` 本体ではなく拡張ファイルに追加する。
+  - `data/auth` — `Pkce.kt`、`AuthState.kt`、`CookieStore.kt`、`AuthManager.kt`。
+  - `data/repository` — `AuthCall.kt`（`authedCall(authManager)`。`sessionVersion` と stale 401 ガードを集約）、`AuthRepository.kt`、`PostRepository.kt`、`UserRepository.kt`、`NotificationRepository.kt`。
+  - `ui/<feature>` — 機能スライスごとに画面・`XxxViewModel.kt`・`XxxRoutes.kt`（`timeline` / `thread` / `profile` / `notifications` / `account`）を配置する。
+  - `ui/components` — 共通コンポーネント（`Common.kt`、`PostCard.kt` 等）。
+  - `ui/theme` — Material 3 テーマ（`Color.kt` / `Theme.kt` / `Type.kt`）。統合担当のみ編集。
+  - `ui/navigation/FlaxiaNavHost.kt` — 統合担当が単独で編集する NavHost とボトムバー。各画面は feature-local な `*Routes.kt` のルート定義を利用する。
+  - `util` — `MediaUrls.kt`（メディア URL 生成）、`TimeFormat.kt`（日時整形）、`PostText.kt`（テキスト検証などの純粋関数）。
+  - `res/values` — 共通文字列は `strings.xml`、共通コンポーネントは `strings_components.xml`、機能固有は `strings_timeline.xml` / `strings_thread.xml` / `strings_profile.xml` / `strings_notifications.xml` / `strings_account.xml` に追加する。
 - 1 画面につき 1 ViewModel を基本とし、ViewModel はリポジトリ経由でのみ API を呼ぶ。
+- 認証必須の API 呼び出しは `repository/AuthCall.kt` の `authedCall` を経由させ、401 時のセッション失効処理（`sessionVersion` ガード）を各リポジトリに重複実装しない。
+- ルート定義は feature-local な `XxxRoutes.kt` に置き、新規ルートは機能側の `*Routes.kt` に追加してから統合担当が `FlaxiaNavHost.kt` に接続する。
+- 機能固有の文字列は各 feature の `strings_<feature>.xml` に追加し、共有ファイル `res/values/strings.xml` は統合担当のみが編集する。
 - ユーザー向けのエラーメッセージ・ラベルは日本語を基本とする。
 - 既存のスタイル（命名、インデント、末尾カンマ、Kotlin の慣用句）に合わせ、必要以上の抽象化や将来のためのレイヤーを追加しない。
+- 機能追加・修正時は担当スライスと編集禁止パスを明記し、共有ファイル（上記の統合担当ファイル）を機能スライスから編集しない。詳細は [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md) を参照。
 
 ## API 不変条件（必ず守る）
 
@@ -108,7 +129,7 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 
 - URL を手組みせず、必ず共通ヘルパー（`util` のメディア URL 生成関数）を使う。
   - 画像: `https://flaxia.app/api/images/{r2_key}`（`attachments[].kind == "image"`）
-  - アバター: `avatar_key` があれば `https://flaxia.app/api/images/{avatar_key}`、`null` なら `https://flaxia.app/api/default-avatar.png`
+  - アバター: `avatar_key` があれば `https://flaxia.app/api/images/{avatar_key}`、`null` なら `https://flaxia.app/api/images/default-avatar`
   - 音声: `/api/audio/...`、動画: `/api/video/...`、ドキュメント: `/api/documents/...`
 
 ### ユーザー / 通知 / エラー
@@ -145,4 +166,7 @@ export ANDROID_HOME=/home/mikan/Android/Sdk
 - API 概要: <https://github.com/TeamFlaxia/flaxia/blob/main/docs/api.md>
 - Auth リダイレクト（ネイティブアプリ向け PKCE フロー）: <https://github.com/TeamFlaxia/flaxia/blob/main/docs/auth-redirect.md>
 - Auth 権威移行: <https://github.com/TeamFlaxia/flaxia/blob/main/docs/auth-authority-transition.md>
-- 本リポジトリの実装計画: [docs/PLAN.md](docs/PLAN.md)
+- 本リポジトリのドキュメント:
+  - 実装計画: [docs/PLAN.md](docs/PLAN.md)
+  - 並列開発ガイド: [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md)
+  - スクリーンショット: [`docs/screenshots/`](docs/screenshots/)

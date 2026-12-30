@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_timeline">Flaxia Pulse</string>
+    <string name="tab_global">グローバル</string>
+    <string name="tab_following">フォロー中</string>
+    <string name="action_refresh">更新</string>
+    <string name="action_compose">投稿</string>
+    <string name="following_login_required">フォロー中のタイムラインを見るにはログインが必要です</string>
+    <string name="compose_title">新規投稿</string>
+    <string name="compose_placeholder">いまどうしてる？</string>
+    <string name="timeline_empty">投稿はまだありません</string>
+    <string name="action_cancel">キャンセル</string>
+</resources>

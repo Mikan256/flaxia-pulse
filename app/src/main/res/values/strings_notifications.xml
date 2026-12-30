@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_mark_all_read">すべて既読</string>
+    <string name="notifications_login_required">通知を見るにはログインしてください</string>
+    <string name="notifications_empty">通知はまだありません</string>
+    <string name="notifications_title">通知</string>
+    <string name="content_unread">未読</string>
+    <string name="unread_count_title">通知 (%1$d)</string>
+</resources>

@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": ["AGENTS.md"],
+  "instructions": ["AGENTS.md", "docs/PARALLEL_DEVELOPMENT.md"],
   "references": {
     "flaxia": {
       "repository": "github.com/TeamFlaxia/flaxia",

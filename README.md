@@ -2,7 +2,7 @@
 
 Flaxia の公開 REST API を利用する軽量 Android クライアント（Kotlin + Jetpack Compose）。
 
-**ステータス:** MVP 開発中
+**ステータス:** MVP 実装済み（実機での本番ログイン確認・リリース署名は準備中）
 
 ## 概要
 
@@ -33,7 +33,8 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用し、タイムラ�
 | 画像 | Coil 3.7.0 |
 | アーキテクチャ | ViewModel + StateFlow、単一モジュール `app` |
 | ビルド | Android Gradle Plugin 9.5.3 / Gradle 9.9.4（Gradle Wrapper） |
-| SDK | minSdk 26、compileSdk / targetSdk 37 |
+| SDK | minSdk 26、compileSdk（minor 1）/ targetSdk 37 |
+| リリース | R8 有効（`isMinifyEnabled` / `isShrinkResources`）、現状は署名なし |
 | パッケージ名 | `io.github.mikan256.flaxiapulse` |
 
 ## 必要環境
@@ -52,11 +53,15 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 # デバッグ APK をビルド
 ./gradlew assembleDebug
 
+# リリース APK をビルド（R8 有効、現状は署名なしの unsigned APK）
+./gradlew assembleRelease
+
 # 接続済みの実機 / エミュレータへインストール
 ./gradlew installDebug
 ```
 
 - デバッグ APK の出力先: `app/build/outputs/apk/debug/app-debug.apk`
+- リリース APK の出力先: `app/build/outputs/apk/release/app-release-unsigned.apk`（R8 / リソース縮小有効、約 1.9 MB）
 - `installDebug` には `adb devices` で認識される端末が必要です。
 - `local.properties` はローカル環境専用のファイルであり、Git 管理外です。`ANDROID_HOME` を設定しない場合は `local.properties` に `sdk.dir=/path/to/Android/Sdk` を記述してください。
 
@@ -112,7 +117,7 @@ Flaxia 本番環境の認証は `auth.flaxia.app` に移行済み（`AUTH_AUTHOR
 補足:
 
 - **ページネーション**: `cursor` に前回レスポンスの `next_cursor`（ISO 8601 の `created_at`）を指定します。`limit` の最大値は 50 です。
-- **画像 URL**: 添付画像は `/api/images/{r2_key}`、アバターは `/api/images/{avatar_key}`（`avatar_key` が `null` の場合は `/api/default-avatar.png`）。その他の添付は `/api/audio/...`、`/api/video/...`、`/api/documents/...` です。
+- **画像 URL**: 添付画像は `/api/images/{r2_key}`、アバターは `/api/images/{avatar_key}`（`avatar_key` が `null` の場合は `/api/images/default-avatar`）。その他の添付は `/api/audio/...`、`/api/video/...`、`/api/documents/...` です。
 - **エラー**: レスポンスは `{"error":"message"}` 形式で、HTTP 400 / 401 / 403 / 404 / 409 / 429 / 503 が返ります。
 - **User-Agent**: 全リクエストに `User-Agent: FlaxiaPulse/<version>` を付与します。
 
@@ -127,28 +132,38 @@ flaxia-pulse/
 │       ├── main/
 │       │   ├── AndroidManifest.xml
 │       │   ├── java/io/github/mikan256/flaxiapulse/
-│       │   │   ├── FlaxiaPulseApp.kt        # Application / 依存の組み立て
+│       │   │   ├── FlaxiaPulseApp.kt        # Application + AppContainer（統合担当）
 │       │   │   ├── MainActivity.kt          # 単一 Activity・ディープリンク受信
 │       │   │   ├── data/
-│       │   │   │   ├── api/                 # OkHttp クライアント・DTO・エラー変換
-│       │   │   │   ├── auth/                # PKCE・CookieJar・認証状態
-│       │   │   │   └── repository/          # 投稿・ユーザー・通知・認証
+│       │   │   │   ├── api/
+│       │   │   │   │   ├── FlaxiaApi.kt     # HTTP エンジン（OkHttp）
+│       │   │   │   │   ├── Json.kt          # FlaxiaJson 設定・共有シリアライザ
+│       │   │   │   │   ├── ApiException.kt  # エラー変換
+│       │   │   │   │   ├── PostModels.kt / UserModels.kt / NotificationModels.kt / AuthModels.kt
+│       │   │   │   │   └── PostApi.kt / UserApi.kt / NotificationApi.kt / AuthApi.kt  # API 拡張
+│       │   │   │   ├── auth/                # PKCE・CookieJar・認証状態（AuthManager）
+│       │   │   │   └── repository/          # AuthCall（authedCall）・機能別 Repository
 │       │   │   ├── ui/
 │       │   │   │   ├── theme/               # Material 3 テーマ
-│       │   │   │   ├── navigation/          # NavHost・ルート定義
-│       │   │   │   ├── components/          # 投稿カード等の共通 UI
-│       │   │   │   ├── timeline/            # タイムライン画面 + ViewModel
-│       │   │   │   ├── thread/              # スレッド画面 + ViewModel
-│       │   │   │   ├── composer/            # 投稿 / 返信作成
-│       │   │   │   ├── profile/             # プロフィール
-│       │   │   │   ├── notifications/       # 通知
-│       │   │   │   ├── auth/                # ログイン画面・認証 UI
-│       │   │   │   └── settings/            # 設定 / Me
-│       │   │   └── util/                    # メディア URL・日時整形など
-│       │   └── res/                         # テーマ・アイコン・文字列
+│       │   │   │   ├── navigation/          # FlaxiaNavHost（統合担当）
+│       │   │   │   ├── components/          # 共通 UI（Common.kt / PostCard.kt）
+│       │   │   │   ├── timeline/            # TimelineScreen / ViewModel / Routes
+│       │   │   │   ├── thread/              # ThreadScreen / ViewModel / Routes
+│       │   │   │   ├── profile/             # ProfileScreen / ViewModel / Routes
+│       │   │   │   ├── notifications/       # NotificationsScreen / ViewModel / Routes
+│       │   │   │   └── account/             # AccountScreen / ViewModel / Routes（ログイン / ログアウト）
+│       │   │   └── util/                    # MediaUrls.kt / TimeFormat.kt / PostText.kt
+│       │   └── res/
+│       │       ├── drawable/                # ic_*.xml
+│       │       └── values/
+│       │           ├── strings.xml          # 共通文字列
+│       │           ├── strings_components.xml
+│       │           └── strings_*.xml        # feature 別（timeline / thread / profile / notifications / account）
 │       └── test/java/io/github/mikan256/flaxiapulse/  # JVM 単体テスト
 ├── docs/
-│   └── PLAN.md
+│   ├── PLAN.md
+│   ├── PARALLEL_DEVELOPMENT.md              # 並列開発ガイド
+│   └── screenshots/                         # スクリーンショット
 ├── gradle/
 │   └── libs.versions.toml
 ├── .opencode/
@@ -162,6 +177,7 @@ flaxia-pulse/
 ## ドキュメント
 
 - [docs/PLAN.md](docs/PLAN.md) — 実装計画書（スコープ、認証フロー、API マッピング、データモデル、テスト方針、マイルストーンなど）
+- [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md) — 並列開発ガイド（機能スライス所有権マップ、共有ファイル規則、サブエージェント依頼テンプレート、タスクグラフ）
 - [AGENTS.md](AGENTS.md) — コーディングエージェント向けのガイドライン
 - 上流リポジトリ [TeamFlaxia/flaxia](https://github.com/TeamFlaxia/flaxia) の参考ドキュメント:
   - [docs/developer/rest-api.md](https://github.com/TeamFlaxia/flaxia/blob/main/docs/developer/rest-api.md)
@@ -169,9 +185,35 @@ flaxia-pulse/
   - [docs/auth-redirect.md](https://github.com/TeamFlaxia/flaxia/blob/main/docs/auth-redirect.md)
   - [docs/auth-authority-transition.md](https://github.com/TeamFlaxia/flaxia/blob/main/docs/auth-authority-transition.md)
 
+### 開発体制
+
+本プロジェクトは機能スライス単位の並列サブエージェント開発を前提としています。担当スライスと編集禁止パスを明記し、共有ファイルは統合担当のみが編集します。詳細は [docs/PARALLEL_DEVELOPMENT.md](docs/PARALLEL_DEVELOPMENT.md) を参照してください。
+
 ## スクリーンショット
 
-> 準備中（MVP 完成後に追加予定）
+### タイムライン（ライト）
+
+<img src="docs/screenshots/timeline-light.png" width="360" alt="タイムライン（ライト）">
+
+### タイムライン（ダーク）
+
+<img src="docs/screenshots/timeline-dark.png" width="360" alt="タイムライン（ダーク）">
+
+### スレッド
+
+<img src="docs/screenshots/thread-light.png" width="360" alt="スレッド">
+
+### プロフィール
+
+<img src="docs/screenshots/profile-light.png" width="360" alt="プロフィール">
+
+### 通知（未ログイン）
+
+<img src="docs/screenshots/notifications-light.png" width="360" alt="通知（未ログイン）">
+
+### アカウント / ログイン（未ログイン）
+
+<img src="docs/screenshots/account-light.png" width="360" alt="アカウント / ログイン（未ログイン）">
 
 ## 免責事項
 
