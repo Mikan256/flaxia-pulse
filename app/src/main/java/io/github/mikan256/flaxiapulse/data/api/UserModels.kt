@@ -30,6 +30,18 @@ data class User(
 )
 
 @Serializable
+data class UpdateProfileRequest(
+    @SerialName("display_name") val displayName: String,
+    val bio: String = "",
+)
+
+@Serializable
+data class AvatarUploadResponse(
+    val success: Boolean = false,
+    @SerialName("avatar_key") val avatarKey: String? = null,
+)
+
+@Serializable
 data class UserResponse(
     val user: User = User(),
 )

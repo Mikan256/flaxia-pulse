@@ -5,4 +5,14 @@
     <string name="reply_placeholder">返信を入力…</string>
     <string name="replies_empty">まだ返信はありません</string>
     <string name="thread_title">スレッド</string>
+    <string name="thread_cancel">キャンセル</string>
+    <string name="thread_save">保存</string>
+    <string name="thread_confirm_delete">削除</string>
+    <string name="thread_delete_title">投稿を削除しますか？</string>
+    <string name="thread_delete_message">この操作は取り消せません。</string>
+    <string name="thread_attach">ファイルを添付</string>
+    <string name="thread_remove_attachment">添付を削除</string>
+    <string name="thread_sending">送信中…</string>
+    <string name="thread_reaction_login">リアクションするにはログインが必要です</string>
+    <string name="thread_poll_login">投票するにはログインが必要です</string>
 </resources>

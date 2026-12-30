@@ -10,4 +10,19 @@
     <string name="content_quoted_post">引用投稿</string>
     <string name="counter_format">%1$d/%2$d</string>
     <string name="badge_flaxia_plus">Flaxia+</string>
+    <string name="action_more">その他</string>
+    <string name="action_edit">編集</string>
+    <string name="action_delete">削除</string>
+    <string name="action_close">閉じる</string>
+    <string name="game_play">ゲームをプレイ</string>
+    <string name="content_game_thumbnail">ゲームのサムネイル</string>
+    <string name="content_reaction">リアクション</string>
+    <string name="reaction_picker_title">リアクションを追加</string>
+    <string name="content_attachment">添付ファイル: %1$s</string>
+    <string name="poll_total_votes">合計 %1$d 票</string>
+    <string name="poll_voted">投票済み</string>
+    <string name="poll_ended">終了</string>
+    <string name="poll_change_hint">タップして投票先を変更</string>
+    <string name="poll_option_votes">%1$d%% (%2$d 票)</string>
+    <string name="content_poll_option">選択肢: %1$s</string>
 </resources>

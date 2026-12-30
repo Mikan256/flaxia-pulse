@@ -10,4 +10,24 @@
     <string name="compose_placeholder">いまどうしてる？</string>
     <string name="timeline_empty">投稿はまだありません</string>
     <string name="action_cancel">キャンセル</string>
+    <string name="timeline_cancel">キャンセル</string>
+    <string name="timeline_save">保存</string>
+    <string name="timeline_confirm_delete">削除</string>
+    <string name="timeline_delete_title">投稿を削除しますか？</string>
+    <string name="timeline_delete_message">この操作は取り消せません。</string>
+    <string name="timeline_attach">ファイルを添付</string>
+    <string name="timeline_remove_attachment">添付を削除</string>
+    <string name="timeline_uploading">アップロード中…</string>
+    <string name="timeline_posted">投稿しました</string>
+    <string name="timeline_updated">投稿を更新しました</string>
+    <string name="timeline_deleted">投稿を削除しました</string>
+    <string name="timeline_search">検索</string>
+    <string name="timeline_attach_error">画像・音声・動画・PDF のみ添付できます</string>
+    <string name="timeline_max_attachments">添付は最大4件までです</string>
+    <string name="timeline_file_too_large">ファイルサイズが大きすぎます（最大25MB）</string>
+    <string name="timeline_file_read_error">ファイルを読み込めませんでした</string>
+    <string name="timeline_reaction_login_required">リアクションするにはログインが必要です</string>
+    <string name="timeline_poll_login_required">投票するにはログインが必要です</string>
+    <string name="timeline_post_login_required">投稿するにはログインが必要です</string>
+    <string name="timeline_attachment_open_error">添付ファイルを開けませんでした</string>
 </resources>

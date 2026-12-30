@@ -8,4 +8,13 @@
     <string name="posts_count_format">%1$d 投稿</string>
     <string name="followers_count_format">%1$d フォロワー</string>
     <string name="following_count_format">%1$d フォロー中</string>
+    <string name="profile_cancel">キャンセル</string>
+    <string name="profile_save">保存</string>
+    <string name="profile_confirm_delete">削除</string>
+    <string name="profile_delete_title">投稿を削除しますか？</string>
+    <string name="profile_delete_message">この操作は取り消せません。</string>
+    <string name="profile_login_reaction">リアクションするにはログインが必要です</string>
+    <string name="profile_login_poll">投票するにはログインが必要です</string>
+    <string name="profile_post_updated">投稿を更新しました</string>
+    <string name="profile_post_deleted">投稿を削除しました</string>
 </resources>

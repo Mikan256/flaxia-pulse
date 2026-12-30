@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_title">検索</string>
+    <string name="search_placeholder">キーワードを検索</string>
+    <string name="search_action">検索</string>
+    <string name="search_clear">検索キーワードをクリア</string>
+    <string name="search_tab_posts">投稿</string>
+    <string name="search_tab_users">ユーザー</string>
+    <string name="search_tab_tags">タグ</string>
+    <string name="search_tab_games">ゲーム</string>
+    <string name="search_hint">キーワードを入力して検索してください</string>
+    <string name="search_tag_hint">#タグ名を入力してタグの投稿を検索</string>
+    <string name="search_empty">検索結果がありません</string>
+    <string name="search_no_users">ユーザーが見つかりません</string>
+    <string name="search_no_tag_posts">このタグの投稿はありません</string>
+    <string name="search_no_games">ゲームが見つかりません</string>
+    <string name="search_edit_title">投稿を編集</string>
+    <string name="search_save">保存</string>
+    <string name="search_cancel">キャンセル</string>
+    <string name="search_confirm_delete">削除</string>
+    <string name="search_delete_title">投稿を削除しますか？</string>
+    <string name="search_delete_message">この操作は取り消せません。</string>
+    <string name="search_tag_header">#%1$s</string>
+    <string name="search_loading_more">読み込み中…</string>
+    <string name="search_login_reaction">リアクションするにはログインが必要です</string>
+    <string name="search_login_poll">投票するにはログインが必要です</string>
+</resources>

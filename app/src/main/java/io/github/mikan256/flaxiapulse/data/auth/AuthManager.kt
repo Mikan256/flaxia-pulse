@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.mikan256.flaxiapulse.data.api.ApiException
 import io.github.mikan256.flaxiapulse.data.api.FlaxiaApi
+import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.data.api.exchange
 import io.github.mikan256.flaxiapulse.data.api.logout
 import io.github.mikan256.flaxiapulse.data.api.me
@@ -112,6 +113,22 @@ class AuthManager(
             return false
         } finally {
             clearPending()
+        }
+    }
+
+    suspend fun refreshCurrentUser(): User = mutex.withLock {
+        try {
+            val user = api.me().user
+            _authState.value = AuthState.LoggedIn(user)
+            user
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.status == 401) {
+                cookieStore.clear()
+                _authState.value = AuthState.LoggedOut
+            }
+            throw e
         }
     }
 

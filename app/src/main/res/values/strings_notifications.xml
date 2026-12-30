@@ -6,4 +6,22 @@
     <string name="notifications_title">通知</string>
     <string name="content_unread">未読</string>
     <string name="unread_count_title">通知 (%1$d)</string>
+    <string name="notification_channel_name">通知</string>
+    <string name="notification_channel_description">新着通知のお知らせ</string>
+    <string name="bg_notifications_title">バックグラウンド通知</string>
+    <string name="bg_notifications_desc">15分ごとに新着通知を確認し、ローカル通知でお知らせします（Firebase 不要）</string>
+    <string name="bg_notifications_enabled_message">バックグラウンド通知を有効にしました</string>
+    <string name="bg_notifications_disabled_message">バックグラウンド通知を無効にしました</string>
+    <string name="bg_notifications_permission_required">通知を許可してください</string>
+    <string name="notification_actor_unknown">ユーザー</string>
+    <string name="notification_single_text">%1$s さん%2$s</string>
+    <string name="notification_summary_text">新着通知が %1$d 件あります</string>
+    <string name="notification_action_reply">が返信しました</string>
+    <string name="notification_action_fresh">がFreshしました</string>
+    <string name="notification_action_reload">がReloadしました</string>
+    <string name="notification_action_mention">がメンションしました</string>
+    <string name="notification_action_quote">が引用しました</string>
+    <string name="notification_action_follow">がフォローしました</string>
+    <string name="notification_action_poll_ended">のアンケートが終了しました</string>
+    <string name="notification_action_default">が反応しました</string>
 </resources>

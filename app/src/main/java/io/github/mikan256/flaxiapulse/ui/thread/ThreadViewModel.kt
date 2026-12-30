@@ -1,5 +1,8 @@
 package io.github.mikan256.flaxiapulse.ui.thread
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -10,14 +13,26 @@ import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
+import io.github.mikan256.flaxiapulse.util.BoundedReadResult
 import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.readBytesBounded
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
+
+data class PendingAttachment(
+    val uri: String,
+    val filename: String,
+    val contentType: String,
+    val kind: String,
+    val sizeBytes: Long? = null,
+)
 
 data class ThreadUiState(
     val isLoading: Boolean = true,
@@ -26,18 +41,22 @@ data class ThreadUiState(
     val error: String? = null,
     val isLoggedIn: Boolean = false,
     val replyText: String = "",
+    val replyAttachment: PendingAttachment? = null,
     val isSending: Boolean = false,
     val replyError: String? = null,
     val message: String? = null,
+    val deletedPostId: String? = null,
 )
 
 class ThreadViewModel(
     private val postRepository: PostRepository,
     private val authRepository: AuthRepository,
     private val postId: String,
+    private val contentResolver: ContentResolver? = null,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(ThreadUiState())
     val uiState: StateFlow<ThreadUiState> = _ui.asStateFlow()
+    val authState: StateFlow<AuthState> = authRepository.authState
 
     private val pendingActions: MutableSet<String> = mutableSetOf()
 
@@ -76,43 +95,110 @@ class ThreadViewModel(
         _ui.update { it.copy(replyText = text, replyError = null) }
     }
 
+    fun addReplyAttachment(uri: Uri) {
+        val resolver = contentResolver
+        if (resolver == null) {
+            _ui.update { it.copy(message = MESSAGE_ATTACHMENT_READ_FAILED) }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val attachment = withContext(Dispatchers.IO) { readAttachment(resolver, uri) }
+                if (attachment == null) {
+                    _ui.update { it.copy(message = MESSAGE_ATTACHMENT_INVALID_KIND) }
+                    return@launch
+                }
+                if (attachment.sizeBytes != null && attachment.sizeBytes > MAX_ATTACHMENT_BYTES) {
+                    _ui.update { it.copy(message = MESSAGE_ATTACHMENT_TOO_LARGE) }
+                    return@launch
+                }
+                _ui.update { it.copy(replyAttachment = attachment) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            }
+        }
+    }
+
+    fun removeReplyAttachment() {
+        if (_ui.value.isSending) return
+        _ui.update { it.copy(replyAttachment = null) }
+    }
+
     fun sendReply() {
-        val text = _ui.value.replyText
+        val state = _ui.value
+        val text = state.replyText
         val validation = PostText.validationError(text)
         if (validation != null) {
             _ui.update { it.copy(replyError = validation) }
             return
         }
-        if (_ui.value.isSending) return
-        if (!_ui.value.isLoggedIn) {
+        if (state.isSending) return
+        if (!state.isLoggedIn) {
             _ui.update { it.copy(message = "返信するにはログインが必要です") }
             return
         }
+        val attachment = state.replyAttachment
         _ui.update { it.copy(isSending = true, replyError = null) }
         viewModelScope.launch {
             try {
-                val response = postRepository.createReply(
-                    postId = postId,
-                    replyId = UUID.randomUUID().toString(),
-                    text = text,
-                    hashtags = PostText.extractHashtags(text),
-                )
+                val response = if (attachment == null) {
+                    postRepository.createReply(
+                        postId = postId,
+                        replyId = UUID.randomUUID().toString(),
+                        text = text,
+                        hashtags = PostText.extractHashtags(text),
+                    )
+                } else {
+                    val result = readAttachmentResult(attachment)
+                    if (result == null) {
+                        _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_READ_FAILED) }
+                        return@launch
+                    }
+                    if (result !is BoundedReadResult.Success) {
+                        _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_TOO_LARGE) }
+                        return@launch
+                    }
+                    val bytes = result.bytes
+                    if (bytes.isEmpty()) {
+                        _ui.update { it.copy(replyError = MESSAGE_ATTACHMENT_READ_FAILED) }
+                        return@launch
+                    }
+                    val prepare = postRepository.prepareReplyUpload(
+                        postId = postId,
+                        filename = attachment.filename,
+                        contentType = attachment.contentType,
+                    )
+                    postRepository.uploadBinary(
+                        uploadUrl = prepare.gifUploadUrl,
+                        bytes = bytes,
+                        contentType = attachment.contentType,
+                    )
+                    postRepository.createReply(
+                        postId = postId,
+                        replyId = prepare.replyId,
+                        text = text,
+                        hashtags = PostText.extractHashtags(text),
+                        gifKey = prepare.gifKey,
+                    )
+                }
                 val reply = response.reply
                 val added = reply.id.isNotBlank()
-                _ui.update { state ->
-                    state.copy(
+                _ui.update { current ->
+                    current.copy(
                         root = if (added) {
-                            state.root?.let { it.copy(replyCount = it.replyCount + 1) }
+                            current.root?.let { it.copy(replyCount = it.replyCount + 1) }
                         } else {
-                            state.root
+                            current.root
                         },
                         replies = if (added) {
-                            (state.replies + reply).distinctBy { it.id }
+                            (current.replies + reply).distinctBy { it.id }
                         } else {
-                            state.replies
+                            current.replies
                         },
                         replyText = "",
-                        isSending = false,
+                        replyAttachment = null,
                         replyError = null,
                         message = "返信しました",
                     )
@@ -120,7 +206,145 @@ class ThreadViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _ui.update { it.copy(isSending = false, replyError = e.toUserMessage()) }
+                _ui.update { it.copy(replyError = e.toUserMessage()) }
+            } finally {
+                _ui.update { it.copy(isSending = false) }
+            }
+        }
+    }
+
+    fun toggleReaction(post: Post, emoji: String) {
+        if (!_ui.value.isLoggedIn) {
+            _ui.update { it.copy(message = "リアクションするにはログインが必要です") }
+            return
+        }
+        val key = "reaction:${post.id}"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                val response = postRepository.toggleReaction(post.id, emoji)
+                updatePost(post.id) { current ->
+                    current.copy(reactions = response.reactions)
+                }
+                _ui.update {
+                    it.copy(
+                        message = if (response.reacted) {
+                            "リアクションしました"
+                        } else {
+                            "リアクションを取り消しました"
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
+            }
+        }
+    }
+
+    fun votePoll(postId: String, pollId: String, optionId: String) {
+        if (!_ui.value.isLoggedIn) {
+            _ui.update { it.copy(message = "投票するにはログインが必要です") }
+            return
+        }
+        val key = "poll:$pollId"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                val response = postRepository.votePoll(pollId, optionId)
+                updatePost(postId) { current ->
+                    val poll = current.poll
+                    if (poll != null) {
+                        current.copy(
+                            poll = poll.copy(
+                                options = response.options,
+                                userVote = response.userVote,
+                            ),
+                        )
+                    } else {
+                        current
+                    }
+                }
+                _ui.update { it.copy(message = "投票しました") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
+            }
+        }
+    }
+
+    fun updatePost(postId: String, text: String) {
+        val validation = PostText.validationError(text)
+        if (validation != null) {
+            _ui.update { it.copy(message = validation) }
+            return
+        }
+        if (!requireLogin()) return
+        val key = "edit:$postId"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                val response = postRepository.updatePostText(postId, text)
+                updatePost(postId) { response.post }
+                _ui.update { it.copy(message = "投稿を更新しました") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
+            }
+        }
+    }
+
+    fun deletePost(postId: String) {
+        if (!requireLogin()) return
+        val key = "delete:$postId"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                postRepository.deletePost(postId)
+                val isRoot = _ui.value.root?.id == postId
+                if (isRoot) {
+                    _ui.update {
+                        it.copy(
+                            deletedPostId = postId,
+                            message = "投稿を削除しました",
+                        )
+                    }
+                } else {
+                    _ui.update { state ->
+                        val remaining = state.replies.filterNot { it.id == postId }
+                        val removed = remaining.size != state.replies.size
+                        state.copy(
+                            replies = remaining,
+                            root = if (removed) {
+                                state.root?.let { root ->
+                                    if (root.replyCount > 0) {
+                                        root.copy(replyCount = root.replyCount - 1)
+                                    } else {
+                                        root
+                                    }
+                                }
+                            } else {
+                                state.root
+                            },
+                            message = if (removed) "返信を削除しました" else "投稿を削除しました",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
             }
         }
     }
@@ -200,17 +424,114 @@ class ThreadViewModel(
         }
     }
 
+    private suspend fun readAttachmentResult(attachment: PendingAttachment): BoundedReadResult? {
+        val resolver = contentResolver ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                resolver.openInputStream(Uri.parse(attachment.uri))?.use {
+                    it.readBytesBounded(MAX_ATTACHMENT_BYTES.toInt())
+                }
+            }.getOrNull()
+        }
+    }
+
+    private fun readAttachment(resolver: ContentResolver, uri: Uri): PendingAttachment? {
+        val filename = queryDisplayName(resolver, uri)
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "attachment"
+        val sizeBytes = queryOpenableSize(resolver, uri)
+        val reportedMime = runCatching { resolver.getType(uri) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.lowercase()
+        val mimeType = reportedMime?.takeIf { kindForMimeType(it) != null }
+            ?: guessMimeType(filename)
+            ?: return null
+        val kind = kindForMimeType(mimeType) ?: return null
+        return PendingAttachment(
+            uri = uri.toString(),
+            filename = filename,
+            contentType = mimeType,
+            kind = kind,
+            sizeBytes = sizeBytes,
+        )
+    }
+
+    private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? =
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0 && !cursor.isNull(index)) cursor.getString(index) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun queryOpenableSize(resolver: ContentResolver, uri: Uri): Long? =
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+
+    private fun kindForMimeType(mimeType: String): String? = when {
+        mimeType.startsWith("image/") -> "image"
+        mimeType.startsWith("audio/") -> "audio"
+        mimeType.startsWith("video/") -> "video"
+        mimeType == "application/pdf" -> "document"
+        else -> null
+    }
+
+    private fun guessMimeType(filename: String): String? =
+        when (filename.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "heic", "heif" -> "image/heic"
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "wav" -> "audio/wav"
+            "ogg", "oga" -> "audio/ogg"
+            "aac" -> "audio/aac"
+            "flac" -> "audio/flac"
+            "mp4" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
+            "pdf" -> "application/pdf"
+            else -> null
+        }
+
     fun consumeMessage() {
         _ui.update { it.copy(message = null) }
     }
 
+    fun consumeDeletedPost() {
+        _ui.update { it.copy(deletedPostId = null) }
+    }
+
     companion object {
+        private const val MAX_ATTACHMENT_BYTES = 25L * 1024 * 1024
+        private const val MESSAGE_ATTACHMENT_INVALID_KIND = "画像・音声・動画・PDF のみ添付できます"
+        private const val MESSAGE_ATTACHMENT_TOO_LARGE = "ファイルサイズが大きすぎます（最大25MB）"
+        private const val MESSAGE_ATTACHMENT_READ_FAILED = "ファイルを読み込めませんでした"
+
         fun factory(
             postRepository: PostRepository,
             authRepository: AuthRepository,
             postId: String,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ThreadViewModel(postRepository, authRepository, postId) }
+            initializer {
+                val contentResolver = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]?.contentResolver
+                ThreadViewModel(postRepository, authRepository, postId, contentResolver)
+            }
         }
     }
 }

@@ -6,8 +6,10 @@ import io.github.mikan256.flaxiapulse.data.api.FlaxiaJson
 import io.github.mikan256.flaxiapulse.data.auth.AuthManager
 import io.github.mikan256.flaxiapulse.data.auth.CookieStore
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
+import io.github.mikan256.flaxiapulse.data.repository.GameRepository
 import io.github.mikan256.flaxiapulse.data.repository.NotificationRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
+import io.github.mikan256.flaxiapulse.data.repository.SearchRepository
 import io.github.mikan256.flaxiapulse.data.repository.UserRepository
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -31,6 +33,8 @@ class AppContainer(context: Application) {
     val postRepository: PostRepository = PostRepository(api, authManager)
     val userRepository: UserRepository = UserRepository(api, authManager)
     val notificationRepository: NotificationRepository = NotificationRepository(api, authManager)
+    val gameRepository: GameRepository = GameRepository(api)
+    val searchRepository: SearchRepository = SearchRepository(api)
 }
 
 class FlaxiaPulseApp : Application() {

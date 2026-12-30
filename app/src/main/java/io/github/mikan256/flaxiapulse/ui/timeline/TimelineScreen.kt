@@ -1,5 +1,9 @@
 package io.github.mikan256.flaxiapulse.ui.timeline
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,13 +51,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mikan256.flaxiapulse.R
+import io.github.mikan256.flaxiapulse.data.api.Attachment
+import io.github.mikan256.flaxiapulse.data.api.Post
+import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.EmptyState
 import io.github.mikan256.flaxiapulse.ui.components.EndOfListText
@@ -59,7 +75,9 @@ import io.github.mikan256.flaxiapulse.ui.components.InlineError
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.LoginPrompt
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
+import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,9 +87,45 @@ fun TimelineScreen(
     onOpenProfile: (String) -> Unit,
     onOpenAccount: () -> Unit,
     bottomBar: @Composable () -> Unit,
+    onOpenSearch: () -> Unit = {},
+    onOpenGame: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var editTarget by remember { mutableStateOf<Post?>(null) }
+    var deleteTarget by remember { mutableStateOf<Post?>(null) }
+
+    val attachmentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.addComposerFiles(uris)
+        }
+    }
+
+    val myUsername = (authState as? AuthState.LoggedIn)?.user?.username
+    val attachmentOpenError = stringResource(R.string.timeline_attachment_open_error)
+    val openAttachment: (Attachment) -> Unit = { attachment ->
+        val url = MediaUrls.attachmentUrl(attachment)
+        if (url != null) {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar(attachmentOpenError) }
+            }
+        }
+    }
+    val onReactionToggle: (Post, String) -> Unit = { post, emoji ->
+        viewModel.toggleReaction(post, emoji)
+    }
+    val onPollVote: (Post, String, String) -> Unit = { post, pollId, optionId ->
+        viewModel.votePoll(post.id, pollId, optionId)
+    }
+    val onEditPost: (Post) -> Unit = { editTarget = it }
+    val onDeletePost: (Post) -> Unit = { deleteTarget = it }
 
     LaunchedEffect(uiState.message) {
         val message = uiState.message ?: return@LaunchedEffect
@@ -92,6 +146,12 @@ fun TimelineScreen(
                 TopAppBar(
                     title = { Text(stringResource(R.string.title_timeline)) },
                     actions = {
+                        IconButton(onClick = onOpenSearch) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(R.string.timeline_search),
+                            )
+                        }
                         IconButton(onClick = viewModel::refresh) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
@@ -158,6 +218,13 @@ fun TimelineScreen(
                         onFresh = viewModel::toggleFresh,
                         onReload = viewModel::toggleReload,
                         onBookmark = viewModel::toggleBookmark,
+                        myUsername = myUsername,
+                        onReactionToggle = onReactionToggle,
+                        onPollVote = onPollVote,
+                        onEditPost = onEditPost,
+                        onDeletePost = onDeletePost,
+                        onPlayGame = onOpenGame,
+                        onOpenAttachment = openAttachment,
                     )
                 }
                 TimelineTab.FOLLOWING -> {
@@ -176,6 +243,13 @@ fun TimelineScreen(
                             onFresh = viewModel::toggleFresh,
                             onReload = viewModel::toggleReload,
                             onBookmark = viewModel::toggleBookmark,
+                            myUsername = myUsername,
+                            onReactionToggle = onReactionToggle,
+                            onPollVote = onPollVote,
+                            onEditPost = onEditPost,
+                            onDeletePost = onDeletePost,
+                            onPlayGame = onOpenGame,
+                            onOpenAttachment = openAttachment,
                         )
                     }
                 }
@@ -186,11 +260,57 @@ fun TimelineScreen(
     if (uiState.composerOpen) {
         ComposerSheet(
             text = uiState.composerText,
-            submitting = uiState.composerSubmitting,
+            attachments = uiState.composerAttachments,
+            submitting = uiState.isPosting,
             error = uiState.composerError,
             onTextChange = viewModel::onComposerTextChange,
+            onRemoveAttachment = viewModel::removeComposerFile,
+            onPickFiles = {
+                attachmentPicker.launch(
+                    arrayOf("image/*", "audio/*", "video/*", "application/pdf"),
+                )
+            },
             onSubmit = viewModel::submitPost,
             onDismiss = viewModel::closeComposer,
+        )
+    }
+
+    val editing = editTarget
+    if (editing != null) {
+        EditPostDialog(
+            post = editing,
+            onConfirm = { text ->
+                viewModel.updatePost(editing.id, text)
+                editTarget = null
+            },
+            onDismiss = { editTarget = null },
+        )
+    }
+
+    val deleting = deleteTarget
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.timeline_delete_title)) },
+            text = { Text(stringResource(R.string.timeline_delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deletePost(deleting.id)
+                        deleteTarget = null
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.timeline_confirm_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.timeline_cancel))
+                }
+            },
         )
     }
 }
@@ -206,6 +326,13 @@ private fun FeedContent(
     onFresh: (String) -> Unit,
     onReload: (String) -> Unit,
     onBookmark: (String) -> Unit,
+    myUsername: String?,
+    onReactionToggle: (Post, String) -> Unit,
+    onPollVote: (Post, String, String) -> Unit,
+    onEditPost: (Post) -> Unit,
+    onDeletePost: (Post) -> Unit,
+    onPlayGame: (String) -> Unit,
+    onOpenAttachment: (Attachment) -> Unit,
 ) {
     PullToRefreshBox(
         isRefreshing = feed.isRefreshing,
@@ -241,6 +368,7 @@ private fun FeedContent(
                         }
                     }
                     items(feed.posts, key = { it.id }) { post ->
+                        val isOwn = myUsername?.equals(post.username, ignoreCase = true) == true
                         Column {
                             PostCard(
                                 post = post,
@@ -250,6 +378,24 @@ private fun FeedContent(
                                 onFreshClick = { onFresh(post.id) },
                                 onReloadClick = { onReload(post.id) },
                                 onBookmarkClick = { onBookmark(post.id) },
+                                onReactionToggle = { emoji -> onReactionToggle(post, emoji) },
+                                onPollVote = { pollId, optionId -> onPollVote(post, pollId, optionId) },
+                                onPlayGame = if (post.payloadKey != null || post.swfKey != null) {
+                                    { onPlayGame(post.id) }
+                                } else {
+                                    null
+                                },
+                                onEdit = if (isOwn) {
+                                    { onEditPost(post) }
+                                } else {
+                                    null
+                                },
+                                onDelete = if (isOwn) {
+                                    { onDeletePost(post) }
+                                } else {
+                                    null
+                                },
+                                onAttachmentClick = onOpenAttachment,
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
@@ -290,13 +436,56 @@ private fun FeedContent(
     }
 }
 
+@Composable
+private fun EditPostDialog(
+    post: Post,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember(post.id) { mutableStateOf(post.text) }
+    val canSave = PostText.isValid(text) && text != post.text
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.action_edit)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = text.length > PostText.MAX_LENGTH,
+                    maxLines = 8,
+                )
+                Spacer(Modifier.size(4.dp))
+                CounterText(count = text.length, max = PostText.MAX_LENGTH)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(text) },
+                enabled = canSave,
+            ) {
+                Text(stringResource(R.string.timeline_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.timeline_cancel))
+            }
+        },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ComposerSheet(
     text: String,
+    attachments: List<PendingAttachment>,
     submitting: Boolean,
     error: String?,
     onTextChange: (String) -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    onPickFiles: () -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -329,6 +518,69 @@ private fun ComposerSheet(
                 maxLines = 8,
             )
             Spacer(Modifier.size(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onPickFiles,
+                    enabled = !submitting,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_attach),
+                        contentDescription = stringResource(R.string.timeline_attach),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (submitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.timeline_uploading),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (attachments.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (attachment in attachments) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_attach),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = attachment.filename,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            IconButton(
+                                onClick = { onRemoveAttachment(attachment.uri) },
+                                enabled = !submitting,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.timeline_remove_attachment),
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.size(4.dp))
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

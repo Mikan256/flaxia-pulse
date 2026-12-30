@@ -12,6 +12,34 @@ data class Attachment(
 )
 
 @Serializable
+data class ReactionSummary(
+    val emoji: String = "",
+    val count: Int = 0,
+    val reacted: Boolean = false,
+    @SerialName("stamp_url") val stampUrl: String? = null,
+)
+
+@Serializable
+data class PollOption(
+    val id: String = "",
+    @SerialName("poll_id") val pollId: String? = null,
+    val label: String = "",
+    @SerialName("votes_count") val votesCount: Int = 0,
+)
+
+@Serializable
+data class Poll(
+    val id: String = "",
+    val question: String = "",
+    val multipleChoice: Boolean = false,
+    val endsAt: String? = null,
+    val imageKey: String? = null,
+    val options: List<PollOption> = emptyList(),
+    val userVote: String? = null,
+    val expired: Boolean = false,
+)
+
+@Serializable
 data class Post(
     val id: String = "",
     @SerialName("user_id") val userId: String? = null,
@@ -45,7 +73,8 @@ data class Post(
     @SerialName("quoted_post_id") val quotedPostId: String? = null,
     @SerialName("quoted_post") val quotedPost: Post? = null,
     val attachments: List<Attachment> = emptyList(),
-    val reactions: JsonElement? = null,
+    val reactions: List<ReactionSummary> = emptyList(),
+    val poll: Poll? = null,
     @SerialName("is_freshed") val isFreshed: Boolean = false,
     @SerialName("is_reloaded") val isReloaded: Boolean = false,
     @SerialName("is_bookmarked") val isBookmarked: Boolean = false,
@@ -106,4 +135,79 @@ data class ReplyCommitRequest(
     @SerialName("replyId") val replyId: String,
     val text: String,
     @Serializable(with = HashtagsSerializer::class) val hashtags: List<String>,
+    val gifKey: String? = null,
+)
+
+@Serializable
+data class ReactionToggleResponse(
+    val emoji: String = "",
+    val reacted: Boolean = false,
+    val reactions: List<ReactionSummary> = emptyList(),
+)
+
+@Serializable
+data class PollVoteResponse(
+    val options: List<PollOption> = emptyList(),
+    val userVote: String? = null,
+)
+
+@Serializable
+data class UploadFileSpec(
+    val filename: String,
+    val contentType: String? = null,
+)
+
+@Serializable
+data class PreparePostRequest(
+    val files: List<UploadFileSpec>,
+)
+
+@Serializable
+data class PreparedUpload(
+    val key: String = "",
+    val uploadUrl: String = "",
+    val kind: String = "",
+)
+
+@Serializable
+data class PreparePostResponse(
+    val postId: String = "",
+    val uploads: List<PreparedUpload> = emptyList(),
+)
+
+@Serializable
+data class AttachmentInput(
+    val key: String,
+    val kind: String? = null,
+)
+
+@Serializable
+data class CommitPostRequest(
+    val postId: String,
+    val text: String,
+    val attachments: List<AttachmentInput>,
+)
+
+@Serializable
+data class PostResponse(
+    val post: Post,
+)
+
+@Serializable
+data class PrepareReplyRequest(
+    val filename: String,
+    val contentType: String? = null,
+)
+
+@Serializable
+data class PrepareReplyResponse(
+    val replyId: String = "",
+    val gifUploadUrl: String = "",
+    val gifKey: String = "",
+)
+
+@Serializable
+data class SavedPostsPage(
+    val posts: List<Post> = emptyList(),
+    val nextCursor: String? = null,
 )

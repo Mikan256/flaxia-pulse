@@ -12,6 +12,7 @@ import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.data.repository.UserRepository
+import io.github.mikan256.flaxiapulse.util.PostText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -202,7 +203,7 @@ class ProfileViewModel(
         viewModelScope.launch {
             try {
                 val response = postRepository.toggleFresh(postId)
-                updatePost(postId) {
+                updatePostItem(postId) {
                     it.copy(isFreshed = response.isFreshed, freshCount = response.freshCount)
                 }
             } catch (e: CancellationException) {
@@ -222,7 +223,7 @@ class ProfileViewModel(
         viewModelScope.launch {
             try {
                 val response = postRepository.toggleReload(postId)
-                updatePost(postId) {
+                updatePostItem(postId) {
                     it.copy(isReloaded = response.isReloaded, reloadCount = response.reloadCount)
                 }
             } catch (e: CancellationException) {
@@ -242,7 +243,7 @@ class ProfileViewModel(
         viewModelScope.launch {
             try {
                 val response = postRepository.toggleBookmark(postId)
-                updatePost(postId) {
+                updatePostItem(postId) {
                     it.copy(isBookmarked = response.isBookmarked, bookmarkCount = response.bookmarkCount)
                 }
             } catch (e: CancellationException) {
@@ -255,13 +256,101 @@ class ProfileViewModel(
         }
     }
 
-    private fun requireLogin(): Boolean {
+    fun toggleReaction(post: Post, emoji: String) {
+        if (!requireLogin("リアクションするにはログインが必要です")) return
+        val key = "reaction:${post.id}"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                val response = postRepository.toggleReaction(post.id, emoji)
+                updatePostItem(post.id) { it.copy(reactions = response.reactions) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
+            }
+        }
+    }
+
+    fun votePoll(postId: String, pollId: String, optionId: String) {
+        if (!requireLogin("投票するにはログインが必要です")) return
+        val key = "poll:$postId"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                val response = postRepository.votePoll(pollId, optionId)
+                updatePostItem(postId) { post ->
+                    post.copy(
+                        poll = post.poll?.copy(
+                            options = response.options,
+                            userVote = response.userVote,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
+            }
+        }
+    }
+
+    fun updatePost(postId: String, text: String) {
+        val validationError = PostText.validationError(text)
+        if (validationError != null) {
+            _ui.update { it.copy(message = validationError) }
+            return
+        }
+        val key = "edit:$postId"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                val response = postRepository.updatePostText(postId, text)
+                updatePostItem(postId) { response.post }
+                _ui.update { it.copy(message = "投稿を更新しました") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
+            }
+        }
+    }
+
+    fun deletePost(postId: String) {
+        val key = "delete:$postId"
+        if (!pendingActions.add(key)) return
+        viewModelScope.launch {
+            try {
+                postRepository.deletePost(postId)
+                _ui.update { state ->
+                    state.copy(
+                        posts = state.posts.filterNot { it.id == postId },
+                        message = "投稿を削除しました",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.toUserMessage()) }
+            } finally {
+                pendingActions.remove(key)
+            }
+        }
+    }
+
+    private fun requireLogin(message: String = "操作するにはログインが必要です"): Boolean {
         if (_ui.value.isLoggedIn) return true
-        _ui.update { it.copy(message = "操作するにはログインが必要です") }
+        _ui.update { it.copy(message = message) }
         return false
     }
 
-    private fun updatePost(postId: String, transform: (Post) -> Post) {
+    private fun updatePostItem(postId: String, transform: (Post) -> Post) {
         _ui.update { state ->
             state.copy(posts = state.posts.map { if (it.id == postId) transform(it) else it })
         }

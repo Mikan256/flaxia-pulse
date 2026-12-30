@@ -53,6 +53,8 @@ fun AccountScreen(
     viewModel: AccountViewModel,
     onOpenProfile: (String) -> Unit,
     bottomBar: @Composable () -> Unit,
+    onOpenProfileEdit: () -> Unit = {},
+    onOpenSaved: () -> Unit = {},
 ) {
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val lastAuthError by viewModel.lastAuthError.collectAsStateWithLifecycle()
@@ -127,6 +129,8 @@ fun AccountScreen(
                         user = state.user,
                         isLoggingOut = actionState.isLoggingOut,
                         onOpenProfile = { onOpenProfile(state.user.username) },
+                        onOpenProfileEdit = onOpenProfileEdit,
+                        onOpenSaved = onOpenSaved,
                         onLogout = viewModel::logout,
                     )
                 }
@@ -205,6 +209,8 @@ private fun AccountContent(
     user: User,
     isLoggingOut: Boolean,
     onOpenProfile: () -> Unit,
+    onOpenProfileEdit: () -> Unit,
+    onOpenSaved: () -> Unit,
     onLogout: () -> Unit,
 ) {
     Column(
@@ -245,6 +251,22 @@ private fun AccountContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.action_view_profile))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onOpenProfileEdit,
+            enabled = !isLoggingOut,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.account_action_edit_profile))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onOpenSaved,
+            enabled = !isLoggingOut,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.account_action_saved_list))
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(

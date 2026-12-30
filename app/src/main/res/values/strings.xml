@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Flaxia Pulse</string>
     <string name="nav_home">ホーム</string>
+    <string name="nav_arcade">アーケード</string>
     <string name="nav_notifications">通知</string>
     <string name="nav_account">アカウント</string>
     <string name="action_back">戻る</string>

@@ -12,15 +12,24 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import io.github.mikan256.flaxiapulse.ui.navigation.FlaxiaPulseRoot
 import io.github.mikan256.flaxiapulse.ui.theme.FlaxiaPulseTheme
+import io.github.mikan256.flaxiapulse.work.NotificationPollScheduler
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val openNotificationsSignal = MutableStateFlow(0)
+    private val openNotificationsState: StateFlow<Int> = openNotificationsSignal.asStateFlow()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             handleAuthIntent(intent)
         }
+        handleNotificationIntent(intent)
         setContent {
             FlaxiaPulseTheme {
                 Surface(
@@ -33,6 +42,9 @@ class MainActivity : ComponentActivity() {
                         postRepository = container.postRepository,
                         userRepository = container.userRepository,
                         notificationRepository = container.notificationRepository,
+                        gameRepository = container.gameRepository,
+                        searchRepository = container.searchRepository,
+                        openNotificationsSignal = openNotificationsState,
                     )
                 }
             }
@@ -43,6 +55,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAuthIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        if (!intent.getBooleanExtra(NotificationPollScheduler.EXTRA_OPEN_NOTIFICATIONS, false)) return
+        intent.removeExtra(NotificationPollScheduler.EXTRA_OPEN_NOTIFICATIONS)
+        setIntent(intent)
+        openNotificationsSignal.update { it + 1 }
     }
 
     private fun handleAuthIntent(intent: Intent?) {

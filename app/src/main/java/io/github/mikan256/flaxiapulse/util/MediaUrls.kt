@@ -31,6 +31,12 @@ object MediaUrls {
     fun legacyGifUrl(gifKey: String): String? =
         gifKey.takeIf { it.isNotBlank() }?.let { "$BASE_URL/api/images/$it" }
 
+    fun imageUrl(imageKey: String?): String? =
+        imageKey?.takeIf { it.isNotBlank() }?.let { "$BASE_URL/api/images/$it" }
+
+    fun thumbnailUrl(thumbnailKey: String?): String? =
+        thumbnailKey?.takeIf { it.isNotBlank() }?.let { "$BASE_URL/api/images/$it" }
+
     fun attachmentLabel(kind: String): String = when (kind.lowercase()) {
         "audio" -> "音声"
         "video" -> "動画"

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved_title">保存した投稿</string>
+    <string name="saved_tab_bookmarks">ブックマーク</string>
+    <string name="saved_tab_fresh">Fresh</string>
+    <string name="saved_empty_bookmarks">ブックマークした投稿はありません</string>
+    <string name="saved_empty_fresh">Fresh した投稿はありません</string>
+    <string name="saved_login_required">保存した投稿を見るにはログインしてください</string>
+    <string name="saved_login_action_reaction">リアクションするにはログインが必要です</string>
+    <string name="saved_login_action_poll">投票するにはログインが必要です</string>
+    <string name="saved_login_action_edit">編集するにはログインが必要です</string>
+    <string name="saved_login_action_delete">削除するにはログインが必要です</string>
+    <string name="saved_edit_title">投稿を編集</string>
+    <string name="saved_cancel">キャンセル</string>
+    <string name="saved_save">保存</string>
+    <string name="saved_delete_title">投稿を削除しますか？</string>
+    <string name="saved_delete_message">この操作は取り消せません。</string>
+    <string name="saved_confirm_delete">削除</string>
+</resources>

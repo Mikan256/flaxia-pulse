@@ -1,22 +1,41 @@
 package io.github.mikan256.flaxiapulse.data.repository
 
+import io.github.mikan256.flaxiapulse.data.api.AttachmentInput
 import io.github.mikan256.flaxiapulse.data.api.BookmarkResponse
+import io.github.mikan256.flaxiapulse.data.api.CommitPostRequest
 import io.github.mikan256.flaxiapulse.data.api.CreatePostResponse
 import io.github.mikan256.flaxiapulse.data.api.FlaxiaApi
 import io.github.mikan256.flaxiapulse.data.api.FreshResponse
+import io.github.mikan256.flaxiapulse.data.api.PollVoteResponse
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.PostPage
+import io.github.mikan256.flaxiapulse.data.api.PostResponse
+import io.github.mikan256.flaxiapulse.data.api.PreparePostResponse
+import io.github.mikan256.flaxiapulse.data.api.PrepareReplyResponse
+import io.github.mikan256.flaxiapulse.data.api.ReactionToggleResponse
 import io.github.mikan256.flaxiapulse.data.api.ReloadResponse
 import io.github.mikan256.flaxiapulse.data.api.ReplyCommitResponse
+import io.github.mikan256.flaxiapulse.data.api.SavedPostsPage
 import io.github.mikan256.flaxiapulse.data.api.ThreadResponse
+import io.github.mikan256.flaxiapulse.data.api.UploadFileSpec
+import io.github.mikan256.flaxiapulse.data.api.commitPost
 import io.github.mikan256.flaxiapulse.data.api.createPost
 import io.github.mikan256.flaxiapulse.data.api.createReply
+import io.github.mikan256.flaxiapulse.data.api.deletePost
+import io.github.mikan256.flaxiapulse.data.api.getBookmarks
+import io.github.mikan256.flaxiapulse.data.api.getFreshs
 import io.github.mikan256.flaxiapulse.data.api.getPost
 import io.github.mikan256.flaxiapulse.data.api.getPosts
 import io.github.mikan256.flaxiapulse.data.api.getThread
+import io.github.mikan256.flaxiapulse.data.api.preparePostUpload
+import io.github.mikan256.flaxiapulse.data.api.prepareReplyUpload
 import io.github.mikan256.flaxiapulse.data.api.toggleBookmark
 import io.github.mikan256.flaxiapulse.data.api.toggleFresh
+import io.github.mikan256.flaxiapulse.data.api.toggleReaction
 import io.github.mikan256.flaxiapulse.data.api.toggleReload
+import io.github.mikan256.flaxiapulse.data.api.updatePost
+import io.github.mikan256.flaxiapulse.data.api.uploadBinary
+import io.github.mikan256.flaxiapulse.data.api.votePoll
 import io.github.mikan256.flaxiapulse.data.auth.AuthManager
 
 class PostRepository(
@@ -49,7 +68,8 @@ class PostRepository(
         replyId: String,
         text: String,
         hashtags: List<String>,
-    ): ReplyCommitResponse = authedCall(authManager) { api.createReply(postId, replyId, text, hashtags) }
+        gifKey: String? = null,
+    ): ReplyCommitResponse = authedCall(authManager) { api.createReply(postId, replyId, text, hashtags, gifKey) }
 
     suspend fun toggleFresh(id: String): FreshResponse =
         authedCall(authManager) { api.toggleFresh(id) }
@@ -59,4 +79,46 @@ class PostRepository(
 
     suspend fun toggleBookmark(id: String): BookmarkResponse =
         authedCall(authManager) { api.toggleBookmark(id) }
+
+    suspend fun preparePostUpload(files: List<UploadFileSpec>): PreparePostResponse =
+        authedCall(authManager) { api.preparePostUpload(files) }
+
+    suspend fun uploadBinary(uploadUrl: String, bytes: ByteArray, contentType: String) {
+        // The upload target is a presigned storage URL; a 401 there must not clear
+        // the app session (only prepare/commit authenticate against Flaxia).
+        api.uploadBinary(uploadUrl, bytes, contentType)
+    }
+
+    suspend fun commitPost(
+        postId: String,
+        text: String,
+        attachments: List<AttachmentInput>,
+    ): PostResponse = authedCall(authManager) {
+        api.commitPost(CommitPostRequest(postId = postId, text = text, attachments = attachments))
+    }
+
+    suspend fun prepareReplyUpload(
+        postId: String,
+        filename: String,
+        contentType: String?,
+    ): PrepareReplyResponse = authedCall(authManager) { api.prepareReplyUpload(postId, filename, contentType) }
+
+    suspend fun updatePostText(postId: String, text: String): PostResponse =
+        authedCall(authManager) { api.updatePost(postId, text) }
+
+    suspend fun deletePost(postId: String) {
+        authedCall(authManager) { api.deletePost(postId) }
+    }
+
+    suspend fun getBookmarks(cursor: String? = null, limit: Int = 20): SavedPostsPage =
+        authedCall(authManager) { api.getBookmarks(cursor = cursor, limit = limit) }
+
+    suspend fun getFreshs(cursor: String? = null, limit: Int = 20): SavedPostsPage =
+        authedCall(authManager) { api.getFreshs(cursor = cursor, limit = limit) }
+
+    suspend fun toggleReaction(postId: String, emoji: String): ReactionToggleResponse =
+        authedCall(authManager) { api.toggleReaction(postId, emoji) }
+
+    suspend fun votePoll(pollId: String, optionId: String): PollVoteResponse =
+        authedCall(authManager) { api.votePoll(pollId, optionId) }
 }

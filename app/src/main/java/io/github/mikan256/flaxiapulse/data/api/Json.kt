@@ -20,6 +20,7 @@ private val StringListSerializer = ListSerializer(String.serializer())
 val FlaxiaJson: Json = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
+    encodeDefaults = true
     isLenient = true
     coerceInputValues = true
 }

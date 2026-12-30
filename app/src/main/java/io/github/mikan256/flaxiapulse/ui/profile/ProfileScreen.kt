@@ -1,5 +1,7 @@
 package io.github.mikan256.flaxiapulse.ui.profile
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -34,15 +39,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mikan256.flaxiapulse.R
+import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.User
+import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.EndOfListText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
 import io.github.mikan256.flaxiapulse.ui.components.InlineError
@@ -50,6 +60,8 @@ import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
 import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.components.UserIdentityRow
+import io.github.mikan256.flaxiapulse.util.MediaUrls
+import io.github.mikan256.flaxiapulse.util.PostText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +69,7 @@ fun ProfileScreen(
     viewModel: ProfileViewModel,
     onBack: () -> Unit,
     onOpenThread: (String) -> Unit,
+    onOpenGame: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -109,6 +122,7 @@ fun ProfileScreen(
                     uiState = uiState,
                     viewModel = viewModel,
                     onOpenThread = onOpenThread,
+                    onOpenGame = onOpenGame,
                 )
             }
         }
@@ -121,7 +135,12 @@ private fun ProfileContent(
     uiState: ProfileUiState,
     viewModel: ProfileViewModel,
     onOpenThread: (String) -> Unit,
+    onOpenGame: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val currentUsername = uiState.currentUsername
+    var editTarget by remember { mutableStateOf<Post?>(null) }
+    var deleteTarget by remember { mutableStateOf<Post?>(null) }
     val listState = rememberLazyListState()
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -186,6 +205,8 @@ private fun ProfileContent(
             }
         } else {
             items(uiState.posts, key = { it.id }) { post ->
+                val isOwnPost = currentUsername != null &&
+                    currentUsername.equals(post.username, ignoreCase = true)
                 Column {
                     PostCard(
                         post = post,
@@ -195,6 +216,32 @@ private fun ProfileContent(
                         onFreshClick = { viewModel.toggleFresh(post.id) },
                         onReloadClick = { viewModel.toggleReload(post.id) },
                         onBookmarkClick = { viewModel.toggleBookmark(post.id) },
+                        onReactionToggle = { emoji -> viewModel.toggleReaction(post, emoji) },
+                        onPollVote = { pollId, optionId ->
+                            viewModel.votePoll(post.id, pollId, optionId)
+                        },
+                        onPlayGame = if (post.payloadKey != null || post.swfKey != null) {
+                            { onOpenGame(post.id) }
+                        } else {
+                            null
+                        },
+                        onEdit = if (isOwnPost) {
+                            { editTarget = post }
+                        } else {
+                            null
+                        },
+                        onDelete = if (isOwnPost) {
+                            { deleteTarget = post }
+                        } else {
+                            null
+                        },
+                        onAttachmentClick = { attachment ->
+                            MediaUrls.attachmentUrl(attachment)?.let { url ->
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            }
+                        },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -231,6 +278,92 @@ private fun ProfileContent(
             }
         }
     }
+
+    editTarget?.let { post ->
+        EditPostDialog(
+            post = post,
+            onDismiss = { editTarget = null },
+            onSave = { text ->
+                editTarget = null
+                viewModel.updatePost(post.id, text)
+            },
+        )
+    }
+    deleteTarget?.let { post ->
+        DeletePostDialog(
+            onDismiss = { deleteTarget = null },
+            onConfirm = {
+                deleteTarget = null
+                viewModel.deletePost(post.id)
+            },
+        )
+    }
+}
+
+@Composable
+private fun EditPostDialog(
+    post: Post,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember(post.id) { mutableStateOf(post.text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.action_edit)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp),
+                    isError = text.length > PostText.MAX_LENGTH,
+                    maxLines = 8,
+                )
+                Spacer(Modifier.size(4.dp))
+                CounterText(count = text.length, max = PostText.MAX_LENGTH)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(text) },
+                enabled = PostText.isValid(text),
+            ) {
+                Text(stringResource(R.string.profile_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.profile_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun DeletePostDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.profile_delete_title)) },
+        text = { Text(stringResource(R.string.profile_delete_message)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(R.string.profile_confirm_delete),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.profile_cancel))
+            }
+        },
+    )
 }
 
 @Composable

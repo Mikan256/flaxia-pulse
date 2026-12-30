@@ -11,4 +11,19 @@
     <string name="account_disclaimer">Flaxia の非公式クライアントです</string>
     <string name="account_app_version">Flaxia Pulse 0.1.0</string>
     <string name="account_loading_failed_browser">ブラウザを開けませんでした</string>
+    <string name="account_action_edit_profile">プロフィール編集</string>
+    <string name="account_action_saved_list">ブックマーク / Fresh 一覧</string>
+    <string name="profile_edit_title">プロフィール編集</string>
+    <string name="profile_edit_display_name">表示名</string>
+    <string name="profile_edit_bio">自己紹介</string>
+    <string name="profile_edit_save">保存</string>
+    <string name="profile_edit_change_avatar">アバターを変更</string>
+    <string name="profile_edit_avatar_uploading">アバターをアップロード中…</string>
+    <string name="profile_edit_login_required">ログインが必要です</string>
+    <string name="profile_edit_message_profile_updated">プロフィールを更新しました</string>
+    <string name="profile_edit_message_avatar_updated">アバターを更新しました</string>
+    <string name="profile_edit_error_display_name_required">表示名を入力してください</string>
+    <string name="profile_edit_error_display_name_too_long">表示名は50文字以内で入力してください</string>
+    <string name="profile_edit_error_bio_too_long">自己紹介は200文字以内で入力してください</string>
+    <string name="profile_edit_error_avatar_invalid">5MB 以下の JPEG / PNG / GIF / WebP 画像を選択してください</string>
 </resources>

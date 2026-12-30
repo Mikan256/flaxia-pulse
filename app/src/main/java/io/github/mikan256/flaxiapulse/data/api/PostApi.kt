@@ -1,6 +1,14 @@
 package io.github.mikan256.flaxiapulse.data.api
 
+import io.github.mikan256.flaxiapulse.BuildConfig
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 suspend fun FlaxiaApi.getPosts(
     limit: Int = 20,
@@ -40,12 +48,15 @@ suspend fun FlaxiaApi.createReply(
     replyId: String,
     text: String,
     hashtags: List<String>,
+    gifKey: String? = null,
 ): ReplyCommitResponse =
     decode(
         ReplyCommitResponse.serializer(),
         postJson(
             urlBuilder("api", "posts", postId, "replies", "commit").build(),
-            json.encodeToString(ReplyCommitRequest(replyId = replyId, text = text, hashtags = hashtags)),
+            json.encodeToString(
+                ReplyCommitRequest(replyId = replyId, text = text, hashtags = hashtags, gifKey = gifKey),
+            ),
         ),
     )
 
@@ -57,3 +68,103 @@ suspend fun FlaxiaApi.toggleReload(id: String): ReloadResponse =
 
 suspend fun FlaxiaApi.toggleBookmark(id: String): BookmarkResponse =
     decode(BookmarkResponse.serializer(), postEmpty(urlBuilder("api", "posts", id, "bookmark").build()))
+
+suspend fun FlaxiaApi.preparePostUpload(files: List<UploadFileSpec>): PreparePostResponse =
+    decode(
+        PreparePostResponse.serializer(),
+        postJson(
+            urlBuilder("api", "posts", "prepare").build(),
+            json.encodeToString(PreparePostRequest(files = files)),
+        ),
+    )
+
+suspend fun FlaxiaApi.uploadBinary(uploadUrl: String, bytes: ByteArray, contentType: String) {
+    val resolvedUrl = FlaxiaApi.BASE_URL.toHttpUrl().resolve(uploadUrl)
+        ?: throw IllegalArgumentException("Invalid upload URL")
+    val request = Request.Builder()
+        .url(resolvedUrl)
+        .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+        .header("Accept", "application/json")
+        .put(bytes.toRequestBody(contentType.toMediaType()))
+        .build()
+    execute(request)
+}
+
+suspend fun FlaxiaApi.commitPost(request: CommitPostRequest): PostResponse =
+    decode(
+        PostResponse.serializer(),
+        postJson(
+            urlBuilder("api", "posts", "commit").build(),
+            json.encodeToString(request),
+        ),
+    )
+
+suspend fun FlaxiaApi.prepareReplyUpload(
+    postId: String,
+    filename: String,
+    contentType: String?,
+): PrepareReplyResponse =
+    decode(
+        PrepareReplyResponse.serializer(),
+        postJson(
+            urlBuilder("api", "posts", postId, "replies", "prepare").build(),
+            json.encodeToString(PrepareReplyRequest(filename = filename, contentType = contentType)),
+        ),
+    )
+
+suspend fun FlaxiaApi.updatePost(postId: String, text: String): PostResponse {
+    val payload = json.encodeToString(
+        JsonObject.serializer(),
+        buildJsonObject { put("text", text) },
+    )
+    val url = urlBuilder("api", "posts", postId).build()
+    val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
+        .header("Accept", "application/json")
+        .put(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+        .build()
+    return decode(PostResponse.serializer(), execute(request))
+}
+
+suspend fun FlaxiaApi.deletePost(postId: String) {
+    delete(urlBuilder("api", "posts", postId).build())
+}
+
+suspend fun FlaxiaApi.getBookmarks(cursor: String? = null, limit: Int = 20): SavedPostsPage {
+    val builder = urlBuilder("api", "bookmarks").apply {
+        addQueryParameter("limit", limit.toString())
+        if (!cursor.isNullOrBlank()) addQueryParameter("cursor", cursor)
+    }
+    return decode(SavedPostsPage.serializer(), get(builder.build()))
+}
+
+suspend fun FlaxiaApi.getFreshs(cursor: String? = null, limit: Int = 20): SavedPostsPage {
+    val builder = urlBuilder("api", "freshs").apply {
+        addQueryParameter("limit", limit.toString())
+        if (!cursor.isNullOrBlank()) addQueryParameter("cursor", cursor)
+    }
+    return decode(SavedPostsPage.serializer(), get(builder.build()))
+}
+
+suspend fun FlaxiaApi.toggleReaction(postId: String, emoji: String): ReactionToggleResponse {
+    val payload = json.encodeToString(
+        JsonObject.serializer(),
+        buildJsonObject { put("emoji", emoji) },
+    )
+    return decode(
+        ReactionToggleResponse.serializer(),
+        postJson(urlBuilder("api", "posts", postId, "reactions").build(), payload),
+    )
+}
+
+suspend fun FlaxiaApi.votePoll(pollId: String, optionId: String): PollVoteResponse {
+    val payload = json.encodeToString(
+        JsonObject.serializer(),
+        buildJsonObject { put("optionId", optionId) },
+    )
+    return decode(
+        PollVoteResponse.serializer(),
+        postJson(urlBuilder("api", "polls", pollId, "vote").build(), payload),
+    )
+}

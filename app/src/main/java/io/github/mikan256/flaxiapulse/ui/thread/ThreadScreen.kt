@@ -1,5 +1,10 @@
 package io.github.mikan256.flaxiapulse.ui.thread
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,24 +35,41 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mikan256.flaxiapulse.R
+import io.github.mikan256.flaxiapulse.data.api.Attachment
+import io.github.mikan256.flaxiapulse.data.api.Post
+import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
 import io.github.mikan256.flaxiapulse.ui.components.InlineError
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
+import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
+
+private val AttachmentMimeTypes = arrayOf(
+    "image/*",
+    "audio/*",
+    "video/*",
+    "application/pdf",
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,14 +78,31 @@ fun ThreadScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenAccount: () -> Unit,
+    onOpenGame: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val currentUsername = (authState as? AuthState.LoggedIn)?.user?.username
+    val isOwnPost: (Post) -> Boolean = { post ->
+        !currentUsername.isNullOrBlank() &&
+            currentUsername.equals(post.username, ignoreCase = true)
+    }
+    var editTarget by remember { mutableStateOf<Post?>(null) }
+    var deleteTarget by remember { mutableStateOf<Post?>(null) }
 
     LaunchedEffect(uiState.message) {
         val message = uiState.message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         viewModel.consumeMessage()
+    }
+
+    LaunchedEffect(uiState.deletedPostId) {
+        if (uiState.deletedPostId != null) {
+            viewModel.consumeDeletedPost()
+            onBack()
+        }
     }
 
     Scaffold(
@@ -119,6 +160,30 @@ fun ThreadScreen(
                                     onFreshClick = { viewModel.toggleFresh(root.id) },
                                     onReloadClick = { viewModel.toggleReload(root.id) },
                                     onBookmarkClick = { viewModel.toggleBookmark(root.id) },
+                                    onReactionToggle = { emoji ->
+                                        viewModel.toggleReaction(root, emoji)
+                                    },
+                                    onPollVote = { pollId, optionId ->
+                                        viewModel.votePoll(root.id, pollId, optionId)
+                                    },
+                                    onPlayGame = if (root.payloadKey != null || root.swfKey != null) {
+                                        { onOpenGame(root.id) }
+                                    } else {
+                                        null
+                                    },
+                                    onEdit = if (isOwnPost(root)) {
+                                        { editTarget = root }
+                                    } else {
+                                        null
+                                    },
+                                    onDelete = if (isOwnPost(root)) {
+                                        { deleteTarget = root }
+                                    } else {
+                                        null
+                                    },
+                                    onAttachmentClick = { attachment ->
+                                        openAttachment(context, attachment)
+                                    },
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
@@ -156,6 +221,30 @@ fun ThreadScreen(
                                     onFreshClick = { viewModel.toggleFresh(reply.id) },
                                     onReloadClick = { viewModel.toggleReload(reply.id) },
                                     onBookmarkClick = { viewModel.toggleBookmark(reply.id) },
+                                    onReactionToggle = { emoji ->
+                                        viewModel.toggleReaction(reply, emoji)
+                                    },
+                                    onPollVote = { pollId, optionId ->
+                                        viewModel.votePoll(reply.id, pollId, optionId)
+                                    },
+                                    onPlayGame = if (reply.payloadKey != null || reply.swfKey != null) {
+                                        { onOpenGame(reply.id) }
+                                    } else {
+                                        null
+                                    },
+                                    onEdit = if (isOwnPost(reply)) {
+                                        { editTarget = reply }
+                                    } else {
+                                        null
+                                    },
+                                    onDelete = if (isOwnPost(reply)) {
+                                        { deleteTarget = reply }
+                                    } else {
+                                        null
+                                    },
+                                    onAttachmentClick = { attachment ->
+                                        openAttachment(context, attachment)
+                                    },
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
@@ -166,13 +255,102 @@ fun ThreadScreen(
                         text = uiState.replyText,
                         isSending = uiState.isSending,
                         error = uiState.replyError,
+                        attachment = uiState.replyAttachment,
                         onTextChange = viewModel::onReplyTextChange,
                         onSend = viewModel::sendReply,
                         onLogin = onOpenAccount,
+                        onAttachmentPicked = viewModel::addReplyAttachment,
+                        onRemoveAttachment = viewModel::removeReplyAttachment,
                     )
                 }
             }
         }
+    }
+
+    val editing = editTarget
+    if (editing != null) {
+        EditPostDialog(
+            post = editing,
+            onDismiss = { editTarget = null },
+            onSave = { text ->
+                editTarget = null
+                viewModel.updatePost(editing.id, text)
+            },
+        )
+    }
+
+    val deleting = deleteTarget
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.thread_delete_title)) },
+            text = { Text(stringResource(R.string.thread_delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteTarget = null
+                        viewModel.deletePost(deleting.id)
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.thread_confirm_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.thread_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EditPostDialog(
+    post: Post,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember(post.id) { mutableStateOf(post.text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.action_edit)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = text.length > PostText.MAX_LENGTH,
+                    maxLines = 6,
+                )
+                Spacer(Modifier.size(4.dp))
+                CounterText(count = text.length, max = PostText.MAX_LENGTH)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(text) },
+                enabled = PostText.isValid(text),
+            ) {
+                Text(stringResource(R.string.thread_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.thread_cancel))
+            }
+        },
+    )
+}
+
+private fun openAttachment(context: Context, attachment: Attachment) {
+    val url = MediaUrls.attachmentUrl(attachment) ?: return
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        context.startActivity(intent)
     }
 }
 
@@ -182,10 +360,19 @@ private fun ReplyBar(
     text: String,
     isSending: Boolean,
     error: String?,
+    attachment: PendingAttachment?,
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onLogin: () -> Unit,
+    onAttachmentPicked: (Uri) -> Unit,
+    onRemoveAttachment: () -> Unit,
 ) {
+    val attachmentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onAttachmentPicked(uri)
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
     ) {
@@ -210,7 +397,51 @@ private fun ReplyBar(
                         }
                     }
                 } else {
+                    if (attachment != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_attach),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = attachment.filename,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = onRemoveAttachment,
+                                enabled = !isSending,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(
+                                        R.string.thread_remove_attachment,
+                                    ),
+                                )
+                            }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.Bottom) {
+                        IconButton(
+                            onClick = { attachmentPicker.launch(AttachmentMimeTypes) },
+                            enabled = !isSending,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_attach),
+                                contentDescription = stringResource(R.string.thread_attach),
+                            )
+                        }
                         OutlinedTextField(
                             value = text,
                             onValueChange = onTextChange,
@@ -227,11 +458,15 @@ private fun ReplyBar(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             if (isSending) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.thread_sending))
+                                }
                             } else {
                                 Text(stringResource(R.string.action_send))
                             }
