@@ -230,21 +230,29 @@ fun SettingsScreen(
         ) {
             item(key = "account") {
                 SettingsSection(title = stringResource(R.string.settings_section_account)) {
-                    when (val state = authState) {
-                        AuthState.Loading -> AccountLoadingRow()
-                        AuthState.LoggedOut -> LoggedOutPanel(
-                            error = lastAuthError,
-                            onLogin = { launchLogin(false) },
-                            onRegister = { launchLogin(true) },
-                        )
-                        is AuthState.LoggedIn -> LoggedInPanel(
-                            user = state.user,
-                            isLoggingOut = uiState.isLoggingOut,
-                            onOpenProfile = { onOpenProfile(state.user.username) },
-                            onOpenProfileEdit = onOpenProfileEdit,
-                            onOpenSaved = onOpenSaved,
-                            onOpenScheduled = onOpenScheduled,
-                            onLogout = viewModel::logout,
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        when (val state = authState) {
+                            AuthState.Loading -> AccountLoadingRow()
+                            AuthState.LoggedOut -> LoggedOutPanel(
+                                error = lastAuthError,
+                                onLogin = { launchLogin(false) },
+                                onRegister = { launchLogin(true) },
+                            )
+                            is AuthState.LoggedIn -> LoggedInPanel(
+                                user = state.user,
+                                isLoggingOut = uiState.isLoggingOut,
+                                onOpenProfile = { onOpenProfile(state.user.username) },
+                                onOpenProfileEdit = onOpenProfileEdit,
+                                onOpenSaved = onOpenSaved,
+                                onOpenScheduled = onOpenScheduled,
+                                onLogout = viewModel::logout,
+                            )
+                        }
+                        GroupDivider()
+                        SettingsActionRow(
+                            title = stringResource(R.string.settings_billing_plan_title),
+                            subtitle = stringResource(R.string.settings_billing_plan_subtitle),
+                            onClick = { openExternalUrl(BILLING_SETTINGS_URL) },
                         )
                     }
                 }
@@ -756,6 +764,8 @@ private fun AppInfoPanel(onOpenUrl: (String) -> Unit) {
         )
     }
 }
+
+private const val BILLING_SETTINGS_URL = "https://flaxia.app/settings?category=billing"
 
 private fun hasPostNotificationPermission(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||

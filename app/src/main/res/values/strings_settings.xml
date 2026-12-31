@@ -19,4 +19,6 @@
     <string name="settings_action_open_github">GitHub リポジトリ</string>
     <string name="settings_scheduled_title">予約投稿</string>
     <string name="settings_scheduled_desc">予約した投稿の確認・今すぐ公開・削除</string>
+    <string name="settings_billing_plan_title">Flaxia+ / 課金プラン</string>
+    <string name="settings_billing_plan_subtitle">購入・管理は公式 Web（flaxia.app）で行います</string>
 </resources>
