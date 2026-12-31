@@ -12,6 +12,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -79,6 +81,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mikan256.flaxiapulse.BuildConfig
 import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
 import io.github.mikan256.flaxiapulse.R
+import io.github.mikan256.flaxiapulse.crowd.CrowdBackgroundController
 import io.github.mikan256.flaxiapulse.data.api.ApiException
 import io.github.mikan256.flaxiapulse.data.api.GameTitleRequest
 import io.github.mikan256.flaxiapulse.data.api.SubmitScoreRequest
@@ -89,11 +92,23 @@ import io.github.mikan256.flaxiapulse.data.multiplayer.MultiplayerSession
 import io.github.mikan256.flaxiapulse.data.multiplayer.parseGameBridgeMessage
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
-import io.github.mikan256.flaxiapulse.util.patchGameSdkForSandbox
+import io.github.mikan256.flaxiapulse.util.BoundedReadResult
+import io.github.mikan256.flaxiapulse.util.GAME_LOADER_CACHE_MAX_ENTRIES
+import io.github.mikan256.flaxiapulse.util.GAME_LOADER_CACHE_MAX_TOTAL_BYTES
+import io.github.mikan256.flaxiapulse.util.GAME_LOADER_MAX_RESPONSE_BYTES
+import io.github.mikan256.flaxiapulse.util.gameLoaderAllowsStaleFallback
+import io.github.mikan256.flaxiapulse.util.gameLoaderCacheTtlMs
+import io.github.mikan256.flaxiapulse.util.gameLoaderContentType
+import io.github.mikan256.flaxiapulse.util.gameLoaderProxyResponseHeaders
+import io.github.mikan256.flaxiapulse.util.isGameLoaderContentLengthAllowed
+import io.github.mikan256.flaxiapulse.util.isGameLoaderProxyRequest
+import io.github.mikan256.flaxiapulse.util.readBytesBounded
+import io.github.mikan256.flaxiapulse.util.upstreamGameLoaderUrl
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -108,14 +123,11 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-private const val SANDBOX_PLAYER_BASE_URL = "https://sandbox.flaxia.app/game-loader/player"
+private const val SANDBOX_PLAYER_BASE_URL = "https://flaxia.app/game-loader/player"
 private const val SWF_PLAYER_BASE_URL = "https://flaxia.app/api/ogp-player/"
 private const val THREAD_BASE_URL = "https://flaxia.app/thread/"
 private const val WEBVIEW_ORIGIN_URL = "https://flaxia.app"
-private const val SANDBOX_ORIGIN_URL = "https://sandbox.flaxia.app"
 private const val GAME_BRIDGE_NAME = "FlaxiaAndroidGame"
-private const val SDK_GAME_JS_PATH = "/sdk/game.js"
-private const val SDK_MULTIPLAYER_JS_PATH = "/sdk/multiplayer.js"
 private const val MAX_SCORE = 1_000_000_000.0
 private const val MAX_SCORE_LABEL_LENGTH = 64
 private const val MAX_TITLE_ID_LENGTH = 128
@@ -232,72 +244,176 @@ private fun fetchSwfPlayerPage(url: String): WebResourceResponse? {
     }
 }
 
-// Sandbox games load the upstream SDK from /sdk/game.js (or /sdk/multiplayer.js). The SDK
-// hard-codes https://flaxia.app as its parent origin, while the loader page is served from
-// https://sandbox.flaxia.app; fetch a cookie-less copy, patch the default origin literals, and
-// serve the patched script so postMessage frames are not dropped by targetOrigin/origin checks.
+// Sandbox games load the loader HTML, assets and SDK scripts under https://flaxia.app, which
+// are proxied (cookie-less) to the upstream https://sandbox.flaxia.app origin in
+// shouldInterceptRequest. The SDK keeps its hard-coded https://flaxia.app parent origin and is
+// served unmodified so postMessage frames match the loader's origin. This client has no
+// CookieJar and no session cookie is attached.
 private val sdkFetchClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 }
 
-private const val SDK_PATCH_CACHE_TTL_MS = 30 * 60 * 1000L
+private data class CachedGameLoaderResponse(
+    val body: ByteArray,
+    val fetchedAtMs: Long,
+)
 
-private val gameSdkPatchCache = AtomicReference<Pair<String, Long>?>(null)
-private val multiplayerSdkPatchCache = AtomicReference<Pair<String, Long>?>(null)
+private val gameLoaderCache = ConcurrentHashMap<String, CachedGameLoaderResponse>()
 
-private fun sdkPatchCacheFor(path: String): AtomicReference<Pair<String, Long>?> =
-    if (path == SDK_MULTIPLAYER_JS_PATH) multiplayerSdkPatchCache else gameSdkPatchCache
+private const val GAME_LOADER_ERROR_STATUS = 502
 
-private fun fetchPatchedGameSdk(path: String): String? {
+private fun buildGameLoaderErrorResponse(): WebResourceResponse =
+    WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        GAME_LOADER_ERROR_STATUS,
+        "Bad Gateway",
+        mapOf(
+            "Content-Type" to "text/plain; charset=utf-8",
+            "Cache-Control" to "no-store",
+            "X-Content-Type-Options" to "nosniff",
+        ),
+        ByteArrayInputStream(ByteArray(0)),
+    )
+
+private fun fetchUpstreamGameLoader(pathAndQuery: String): ByteArray? {
+    val upstreamUrl = upstreamGameLoaderUrl(pathAndQuery) ?: return null
     return try {
         val request = Request.Builder()
-            .url("$SANDBOX_ORIGIN_URL$path")
+            .url(upstreamUrl)
             .header("User-Agent", "FlaxiaPulse/${BuildConfig.VERSION_NAME}")
-            .header("Accept", "application/javascript")
+            .header("Accept", "*/*")
             .build()
         sdkFetchClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
-            val body = response.body.string()
-            if (body.isBlank()) return null
-            patchGameSdkForSandbox(body, SANDBOX_ORIGIN_URL)
+            val contentLength = response.body.contentLength()
+            if (!isGameLoaderContentLengthAllowed(contentLength)) return null
+            when (val result = response.body.byteStream().readBytesBounded(GAME_LOADER_MAX_RESPONSE_BYTES)) {
+                is BoundedReadResult.Success -> result.bytes
+                BoundedReadResult.TooLarge -> null
+            }
         }
     } catch (_: Exception) {
         null
     }
 }
 
-private fun fetchPatchedGameSdkResponse(path: String): WebResourceResponse? {
-    val cache = sdkPatchCacheFor(path)
-    val now = System.currentTimeMillis()
-    val cached = cache.get()
-    val patched = if (cached != null && (now - cached.second) in 0 until SDK_PATCH_CACHE_TTL_MS) {
-        cached.first
-    } else {
-        val fetched = fetchPatchedGameSdk(path)
-        if (fetched != null) {
-            cache.set(fetched to now)
-            fetched
-        } else {
-            // Serve the last good patched SDK until the next successful refresh; never fail a
-            // game load just because the SDK refetch failed while a stale copy exists.
-            cached?.first ?: return null
-        }
-    }
+private fun buildGameLoaderResponse(pathAndQuery: String, body: ByteArray): WebResourceResponse {
+    val contentType = gameLoaderContentType(pathAndQuery)
+    val mimeType = contentType.substringBefore(';').trim().ifEmpty { "application/octet-stream" }
+    val charset = contentType
+        .substringAfter("charset=", "")
+        .substringBefore(';')
+        .trim()
+        .ifEmpty { "utf-8" }
     return WebResourceResponse(
-        "application/javascript",
-        "utf-8",
+        mimeType,
+        charset,
         200,
         "OK",
-        mapOf(
-            "Cache-Control" to "no-cache",
-            "Access-Control-Allow-Origin" to "*",
-        ),
-        ByteArrayInputStream(patched.toByteArray(Charsets.UTF_8)),
+        gameLoaderProxyResponseHeaders(pathAndQuery),
+        ByteArrayInputStream(body),
     )
+}
+
+private fun interceptGameLoaderRequest(request: WebResourceRequest?): WebResourceResponse? {
+    if (request == null) return null
+    val uri = request.url ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    val path = uri.encodedPath ?: return null
+    val query = uri.encodedQuery
+    val pathAndQuery = if (query.isNullOrEmpty()) path else "$path?$query"
+    if (!isGameLoaderProxyRequest(request.method, uri.scheme, host, uri.port, pathAndQuery)) return null
+    return fetchGameLoaderResponse(pathAndQuery)
+}
+
+// Service worker script fetches do not go through WebViewClient.shouldInterceptRequest on all
+// WebView versions, so route them through the same allowlisted, cookie-less proxy via a
+// process-wide ServiceWorkerClient. Reference-count the active sandbox player WebViews and
+// unregister the client (null) when the last one is disposed.
+private val gameLoaderServiceWorkerLock = Any()
+private var gameLoaderServiceWorkerClientUsers = 0
+
+private fun acquireGameLoaderServiceWorkerClient(): Boolean {
+    synchronized(gameLoaderServiceWorkerLock) {
+        if (gameLoaderServiceWorkerClientUsers == 0) {
+            try {
+                ServiceWorkerController.getInstance().setServiceWorkerClient(
+                    object : ServiceWorkerClient() {
+                        override fun shouldInterceptRequest(request: WebResourceRequest?): WebResourceResponse? =
+                            interceptGameLoaderRequest(request)
+                    },
+                )
+            } catch (_: Exception) {
+                return false
+            }
+        }
+        gameLoaderServiceWorkerClientUsers++
+        return true
+    }
+}
+
+private fun releaseGameLoaderServiceWorkerClient() {
+    synchronized(gameLoaderServiceWorkerLock) {
+        if (gameLoaderServiceWorkerClientUsers <= 0) return
+        gameLoaderServiceWorkerClientUsers--
+        if (gameLoaderServiceWorkerClientUsers == 0) {
+            try {
+                // Passing null unregisters the client; if the platform rejects it, the
+                // stateless allowlisted GET-only proxy remains installed harmlessly.
+                ServiceWorkerController.getInstance().setServiceWorkerClient(null)
+            } catch (_: Exception) {
+                // Keep the proxy installed rather than crash on dispose.
+            }
+        }
+    }
+}
+
+private fun fetchGameLoaderResponse(pathAndQuery: String): WebResourceResponse {
+    val now = System.currentTimeMillis()
+    val ttl = gameLoaderCacheTtlMs(pathAndQuery)
+    val cached = gameLoaderCache[pathAndQuery]
+    if (cached != null && (now - cached.fetchedAtMs) in 0 until ttl) {
+        return buildGameLoaderResponse(pathAndQuery, cached.body)
+    }
+    val fetched = fetchUpstreamGameLoader(pathAndQuery)
+    if (fetched != null) {
+        val entry = CachedGameLoaderResponse(body = fetched, fetchedAtMs = now)
+        synchronized(gameLoaderCache) {
+            gameLoaderCache.remove(pathAndQuery)
+            var totalBytes = gameLoaderCache.values.sumOf { it.body.size.toLong() }
+            while (gameLoaderCache.isNotEmpty() &&
+                (gameLoaderCache.size >= GAME_LOADER_CACHE_MAX_ENTRIES ||
+                    totalBytes + fetched.size > GAME_LOADER_CACHE_MAX_TOTAL_BYTES)
+            ) {
+                val oldestKey = gameLoaderCache.entries
+                    .minByOrNull { it.value.fetchedAtMs }
+                    ?.key
+                    ?: break
+                val removed = gameLoaderCache.remove(oldestKey)
+                if (removed != null) totalBytes -= removed.body.size
+            }
+            if (fetched.size <= GAME_LOADER_CACHE_MAX_TOTAL_BYTES) {
+                gameLoaderCache[pathAndQuery] = entry
+            }
+        }
+        return buildGameLoaderResponse(pathAndQuery, fetched)
+    }
+    // Static assets and SDK scripts may be served from a stale cached copy if the upstream
+    // refresh failed; loader HTML never falls back to stale content.
+    if (gameLoaderAllowsStaleFallback(pathAndQuery) && cached != null) {
+        return buildGameLoaderResponse(pathAndQuery, cached.body)
+    }
+    // Never return null for a matched proxy target: returning null makes the WebView fall back
+    // to the real https://flaxia.app network (with any cookie jar state). A synthetic error
+    // response keeps all matched requests inside the cookie-less proxy path.
+    return buildGameLoaderErrorResponse()
 }
 
 // Sandbox loader page (zip/html/wvfs) ships an experimental harness UI: a header with
@@ -1051,7 +1167,14 @@ private fun PlayerViewport(
         }
     }
 
+    val cookiesAcceptanceOverridden = remember(playerUrl) { AtomicBoolean(false) }
+    val previousAcceptCookie = remember(playerUrl) { AtomicBoolean(true) }
+    val serviceWorkerClientAcquired = remember(playerUrl) { AtomicBoolean(false) }
+
     val webView = remember(playerUrl) {
+        val cookieManager = CookieManager.getInstance()
+        previousAcceptCookie.set(cookieManager.acceptCookie())
+        val crowdBackgroundEnabled = CrowdBackgroundController.isEnabled(context.applicationContext)
         WebView(context).apply {
             setBackgroundColor(backgroundColorArgb)
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -1078,6 +1201,7 @@ private fun PlayerViewport(
                 javaScriptCanOpenWindowsAutomatically = false
             }
             if (!isSwf) {
+                if (acquireGameLoaderServiceWorkerClient()) serviceWorkerClientAcquired.set(true)
                 addJavascriptInterface(
                     GameBridge(
                         currentToken = { bridgeToken.get() },
@@ -1098,17 +1222,15 @@ private fun PlayerViewport(
                     if (request == null) return null
                     val uri = request.url ?: return null
                     if (isSwf) {
-                        if (!request.isForMainFrame) return null
+                        if (!request.isForMainFrame || request.method != "GET") return null
+                        if (uri.scheme?.lowercase() != "https") return null
+                        if (uri.host?.lowercase() != "flaxia.app") return null
+                        if (uri.port != -1 && uri.port != 443) return null
                         val url = uri.toString()
                         if (!url.startsWith(SWF_PLAYER_BASE_URL)) return null
-                        return fetchSwfPlayerPage(url)
+                        return fetchSwfPlayerPage(url) ?: buildGameLoaderErrorResponse()
                     }
-                    if (!request.method.equals("GET", ignoreCase = true)) return null
-                    val host = uri.host?.lowercase() ?: return null
-                    if (host != ALLOWED_HOST_ROOT && host != ALLOWED_HOST_SANDBOX) return null
-                    val path = uri.path ?: return null
-                    if (path != SDK_GAME_JS_PATH && path != SDK_MULTIPLAYER_JS_PATH) return null
-                    return fetchPatchedGameSdkResponse(path)
+                    return interceptGameLoaderRequest(request)
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -1208,9 +1330,16 @@ private fun PlayerViewport(
                     onHideCustomView()
                 }
             }
-            // Sandbox/SWF pages never use the app session cookie. Clear any stale session
-            // cookie left in the shared WebView cookie jar before loading. Never log the value.
-            clearWebViewSessionCookie()
+            // Sandbox/SWF pages never use app cookies. Clear the shared WebView cookie jar
+            // before loading and stop accepting cookies while the player is active unless the
+            // Crowd background service is relying on the process-wide cookie jar. Never log
+            // cookie values.
+            clearWebViewCookieJarAndSession()
+            if (!crowdBackgroundEnabled) {
+                cookieManager.setAcceptCookie(false)
+                cookiesAcceptanceOverridden.set(true)
+            }
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
             webViewRef.set(this)
             loadUrl(playerUrl)
         }
@@ -1256,7 +1385,13 @@ private fun PlayerViewport(
             webView.webChromeClient = WebChromeClient()
             webView.loadUrl("about:blank")
             webView.destroy()
-            clearWebViewSessionCookie()
+            clearWebViewCookieJarAndSession()
+            if (cookiesAcceptanceOverridden.compareAndSet(true, false)) {
+                CookieManager.getInstance().setAcceptCookie(previousAcceptCookie.get())
+            }
+            if (serviceWorkerClientAcquired.compareAndSet(true, false)) {
+                releaseGameLoaderServiceWorkerClient()
+            }
         }
     }
 
@@ -1419,13 +1554,29 @@ private fun PostLoadErrorState(
     }
 }
 
-private fun clearWebViewSessionCookie() {
-    // Never log the cookie value. Sandbox/SWF pages must never see the app session cookie.
+private fun clearWebViewCookieJarAndSession() {
+    // Never log cookie values. Sandbox/SWF pages must never see app or Crowd cookies. The
+    // WebView cookie jar is process-wide and shared with the Crowd consent sheet and background
+    // WebView, so expire session for both proxied origins and remove all cookies on load/dispose.
     val cookieManager = CookieManager.getInstance()
+    val sandboxOrigin = "https://sandbox.flaxia.app/"
+    cookieManager.setCookie(
+        WEBVIEW_ORIGIN_URL,
+        "session=; Max-Age=0; Path=/; Secure; HttpOnly",
+    )
     cookieManager.setCookie(
         WEBVIEW_ORIGIN_URL,
         "session=; Max-Age=0; Path=/; Domain=flaxia.app; Secure; HttpOnly",
     )
+    cookieManager.setCookie(
+        sandboxOrigin,
+        "session=; Max-Age=0; Path=/; Secure; HttpOnly",
+    )
+    cookieManager.setCookie(
+        sandboxOrigin,
+        "session=; Max-Age=0; Path=/; Domain=flaxia.app; Secure; HttpOnly",
+    )
+    cookieManager.removeAllCookies { _ -> cookieManager.flush() }
     cookieManager.flush()
 }
 
