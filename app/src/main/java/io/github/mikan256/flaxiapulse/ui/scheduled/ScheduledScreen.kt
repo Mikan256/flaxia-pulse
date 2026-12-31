@@ -51,6 +51,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +66,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImageContent
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
@@ -295,6 +298,25 @@ private fun ScheduledEmptyState() {
 }
 
 @Composable
+private fun ScheduledImagePlaceholder() {
+    Box(
+        modifier = Modifier
+            .size(88.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.scheduled_attachment_preview_unavailable),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(6.dp),
+        )
+    }
+}
+
+@Composable
 private fun ScheduledPostCard(
     post: Post,
     publishing: Boolean,
@@ -397,14 +419,21 @@ private fun ScheduledPostCard(
                     imageAttachments.take(3).forEach { attachment ->
                         val url = MediaUrls.attachmentUrl(attachment)
                         if (url != null) {
-                            AsyncImage(
+                            SubcomposeAsyncImage(
                                 model = url,
                                 contentDescription = stringResource(R.string.content_image),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(88.dp)
                                     .clip(RoundedCornerShape(10.dp)),
-                            )
+                            ) {
+                                val state by painter.state.collectAsState()
+                                if (state is AsyncImagePainter.State.Success) {
+                                    SubcomposeAsyncImageContent()
+                                } else {
+                                    ScheduledImagePlaceholder()
+                                }
+                            }
                         }
                     }
                 }

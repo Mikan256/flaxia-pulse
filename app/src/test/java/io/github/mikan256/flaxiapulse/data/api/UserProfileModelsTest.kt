@@ -38,6 +38,13 @@ class UserProfileModelsTest {
     }
 
     @Test
+    fun serializesUpdateProfileRequestWithEmptyBio() {
+        val json = FlaxiaJson.encodeToString(UpdateProfileRequest(displayName = "Alice", bio = ""))
+        assertTrue(json.contains("\"display_name\":\"Alice\""))
+        assertTrue(json.contains("\"bio\":\"\""))
+    }
+
+    @Test
     fun serializesUpdateProfileRequest() {
         val json = FlaxiaJson.encodeToString(UpdateProfileRequest(displayName = "Alice", bio = "hi"))
         assertTrue(json.contains("\"display_name\":\"Alice\""))

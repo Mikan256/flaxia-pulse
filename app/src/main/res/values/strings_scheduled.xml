@@ -11,6 +11,7 @@
     <string name="scheduled_delete_confirm">削除</string>
     <string name="scheduled_cancel">キャンセル</string>
     <string name="scheduled_status">予約中</string>
+    <string name="scheduled_attachment_preview_unavailable">公開後に表示</string>
     <string name="scheduled_time_label">公開予定: %1$s</string>
     <string name="scheduled_published">予約投稿を公開しました</string>
     <string name="scheduled_deleted">予約投稿を削除しました</string>

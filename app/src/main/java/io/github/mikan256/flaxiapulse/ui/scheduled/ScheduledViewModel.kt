@@ -28,6 +28,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+internal fun sortScheduledPosts(posts: List<Post>): List<Post> =
+    posts.sortedWith(
+        compareBy<Post> { it.scheduledAt.isNullOrBlank() }
+            .thenBy { it.scheduledAt.orEmpty() },
+    )
+
 data class ScheduledUiState(
     val posts: List<Post> = emptyList(),
     val isLoading: Boolean = false,
@@ -155,7 +161,7 @@ class ScheduledViewModel(
                         return@update current
                     }
                     current.copy(
-                        posts = response.posts,
+                        posts = sortScheduledPosts(response.posts),
                         isLoading = false,
                         isRefreshing = false,
                         error = null,
@@ -323,7 +329,7 @@ class ScheduledViewModel(
                             current.posts
                         }
                         current.copy(
-                            posts = updatedPosts,
+                            posts = sortScheduledPosts(updatedPosts),
                             isLoading = false,
                             isRefreshing = false,
                             rescheduleError = null,

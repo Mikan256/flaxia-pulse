@@ -54,5 +54,14 @@ class UserRepository(
         authedCall(authManager) { api.equipTitle(titleId) }
 
     suspend fun updateProfile(request: ProfileUpdateRequest, header: UploadableFile? = null): UserResponse =
-        authedCall(authManager) { api.updateProfileMultipart(request, header) }
+        authedCall(authManager) {
+            val updated = api.updateProfileMultipart(request, header)
+            // Upstream multipart PATCH treats an empty `bio` part as "leave unchanged",
+            // so clearing the bio requires the JSON PATCH branch which persists `bio: ""`.
+            if (request.bio.isEmpty()) {
+                api.updateProfile(request.displayName, "")
+            } else {
+                updated
+            }
+        }
 }
