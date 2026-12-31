@@ -9,6 +9,9 @@
     <string name="following_login_required">フォロー中のタイムラインを見るにはログインが必要です</string>
     <string name="compose_title">新規投稿</string>
     <string name="compose_placeholder">いまどうしてる？</string>
+    <string name="timeline_compose_close">投稿画面を閉じる</string>
+    <string name="timeline_compose_suggestions_user">ユーザー候補</string>
+    <string name="timeline_compose_suggestions_tag">タグ候補</string>
     <string name="timeline_empty">投稿はまだありません</string>
     <string name="action_cancel">キャンセル</string>
     <string name="timeline_cancel">キャンセル</string>

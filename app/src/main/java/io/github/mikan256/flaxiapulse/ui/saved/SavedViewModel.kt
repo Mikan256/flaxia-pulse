@@ -124,11 +124,12 @@ class SavedViewModel(
         val tab = state.selectedTab
         val cursor = if (reset) null else state.nextCursor
         val hasPosts = state.posts.isNotEmpty()
+        val showRefresh = state.loaded || hasPosts
         _ui.update {
             if (reset) {
                 it.copy(
-                    isLoading = !hasPosts,
-                    isRefreshing = hasPosts,
+                    isLoading = !showRefresh,
+                    isRefreshing = showRefresh,
                     error = null,
                     loadMoreError = null,
                 )

@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -63,8 +64,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +83,7 @@ import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.EmptyState
 import io.github.mikan256.flaxiapulse.ui.components.EndOfListText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaCardShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
@@ -90,6 +94,7 @@ import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.components.UserIdentityRow
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.formatCount
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,6 +115,15 @@ fun SearchScreen(
     var editingPostId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
     var deletingPostId by remember { mutableStateOf<String?>(null) }
+
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(uiState.query, TextRange(uiState.query.length)))
+    }
+    LaunchedEffect(uiState.query) {
+        if (fieldValue.text != uiState.query) {
+            fieldValue = TextFieldValue(uiState.query, TextRange(uiState.query.length))
+        }
+    }
 
     LaunchedEffect(uiState.message) {
         val message = uiState.message ?: return@LaunchedEffect
@@ -165,8 +179,11 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
-                    value = uiState.query,
-                    onValueChange = viewModel::onQueryChange,
+                    value = fieldValue,
+                    onValueChange = { updated ->
+                        fieldValue = updated
+                        viewModel.onQueryChange(updated.text, updated.selection.end)
+                    },
                     modifier = Modifier.weight(1f),
                     shape = FlaxiaPillShape,
                     singleLine = true,
@@ -180,7 +197,12 @@ fun SearchScreen(
                     },
                     trailingIcon = {
                         if (uiState.query.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onQueryChange("") }) {
+                            IconButton(
+                                onClick = {
+                                    fieldValue = TextFieldValue("", TextRange(0))
+                                    viewModel.onQueryChange("")
+                                },
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = stringResource(R.string.search_clear),
@@ -209,24 +231,34 @@ fun SearchScreen(
                     Text(stringResource(R.string.search_action))
                 }
             }
-            if (uiState.selectedTab == SearchTab.TAGS &&
-                uiState.query.isNotBlank() &&
-                uiState.suggestedTags.isNotEmpty()
+            if (uiState.suggestedUsers.isNotEmpty() || uiState.suggestedTags.isNotEmpty()) {
+                SuggestionDropdown(
+                    users = uiState.suggestedUsers,
+                    tags = uiState.suggestedTags,
+                    onUserClick = { user ->
+                        keyboardController?.hide()
+                        viewModel.onUserSuggestionSelected(user)
+                    },
+                    onTagClick = { tag ->
+                        keyboardController?.hide()
+                        viewModel.onTagSelected(tag.tag)
+                    },
+                )
+            }
+            if (
+                uiState.query.isBlank() &&
+                !uiState.hasSearched &&
+                uiState.recentSearches.isNotEmpty()
             ) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(uiState.suggestedTags, key = { it.tag }) { suggestion ->
-                        TagSuggestionChip(
-                            suggestion = suggestion,
-                            onClick = { viewModel.onTagSelected(suggestion.tag) },
-                        )
-                    }
-                }
+                RecentSearchesPanel(
+                    entries = uiState.recentSearches,
+                    onSelect = { entry ->
+                        keyboardController?.hide()
+                        viewModel.onHistorySelected(entry)
+                    },
+                    onRemove = viewModel::removeRecentSearch,
+                    onClearAll = viewModel::clearRecentSearches,
+                )
             }
             PillTabRow(
                 labels = SearchTab.entries.map { stringResource(it.labelRes()) },
@@ -234,66 +266,84 @@ fun SearchScreen(
                 onSelect = { index -> viewModel.selectTab(SearchTab.entries[index]) },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             )
-            Box(
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = viewModel::refresh,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                val error = uiState.error
-                when {
-                    uiState.isLoading -> LoadingState()
-                    error != null -> ErrorState(
-                        message = error,
-                        onRetry = viewModel::search,
-                    )
-                    uiState.selectedTab == SearchTab.TAGS &&
-                        !uiState.hasSearched &&
-                        uiState.query.isBlank() -> TagTrendingPanel(
-                            uiState = uiState,
-                            onTagClick = viewModel::onTagSelected,
-                            onRetry = { viewModel.loadTrendingTags(force = true) },
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize(),
+                ) {
+                    val error = uiState.error
+                    when {
+                        uiState.isLoading -> LoadingState()
+                        error != null -> ErrorState(
+                            message = error,
+                            onRetry = {
+                                if (uiState.query.isBlank()) {
+                                    viewModel.loadTrendingTags(force = true)
+                                } else {
+                                    viewModel.search()
+                                }
+                            },
                         )
-                    !uiState.hasSearched -> SearchHint(tab = uiState.selectedTab)
-                    else -> when (uiState.selectedTab) {
-                        SearchTab.POSTS -> PostsTab(
-                            posts = uiState.posts,
-                            emptyText = stringResource(R.string.search_empty),
-                            currentUsername = currentUsername,
-                            viewModel = viewModel,
-                            onOpenThread = onOpenThread,
-                            onOpenProfile = onOpenProfile,
-                            onOpenGame = onOpenGame,
-                            onEdit = openEdit,
-                            onDelete = openDelete,
-                        )
+                        uiState.selectedTab == SearchTab.POSTS &&
+                            !uiState.hasSearched &&
+                            uiState.query.isBlank() -> TagTrendingPanel(
+                                uiState = uiState,
+                                onTagClick = { tag ->
+                                    keyboardController?.hide()
+                                    viewModel.onTagSelected(tag)
+                                },
+                                onRetry = { viewModel.loadTrendingTags(force = true) },
+                            )
+                        !uiState.hasSearched -> SearchHint(tab = uiState.selectedTab)
+                        else -> when (uiState.selectedTab) {
+                            SearchTab.POSTS -> if (uiState.tag != null) {
+                                TagPostsTab(
+                                    uiState = uiState,
+                                    currentUsername = currentUsername,
+                                    viewModel = viewModel,
+                                    onOpenThread = onOpenThread,
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenGame = onOpenGame,
+                                    onEdit = openEdit,
+                                    onDelete = openDelete,
+                                )
+                            } else {
+                                PostsTab(
+                                    posts = uiState.posts,
+                                    emptyText = stringResource(R.string.search_empty),
+                                    currentUsername = currentUsername,
+                                    viewModel = viewModel,
+                                    onOpenThread = onOpenThread,
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenGame = onOpenGame,
+                                    onEdit = openEdit,
+                                    onDelete = openDelete,
+                                )
+                            }
 
-                        SearchTab.USERS -> UsersTab(
-                            users = uiState.users,
-                            onOpenProfile = onOpenProfile,
-                        )
+                            SearchTab.USERS -> UsersTab(
+                                users = uiState.users,
+                                onOpenProfile = onOpenProfile,
+                            )
 
-                        SearchTab.TAGS -> TagPostsTab(
-                            uiState = uiState,
-                            currentUsername = currentUsername,
-                            viewModel = viewModel,
-                            onOpenThread = onOpenThread,
-                            onOpenProfile = onOpenProfile,
-                            onOpenGame = onOpenGame,
-                            onEdit = openEdit,
-                            onDelete = openDelete,
-                        )
-
-                        SearchTab.GAMES -> PostsTab(
-                            posts = uiState.games,
-                            emptyText = stringResource(R.string.search_no_games),
-                            currentUsername = currentUsername,
-                            viewModel = viewModel,
-                            onOpenThread = onOpenThread,
-                            onOpenProfile = onOpenProfile,
-                            onOpenGame = onOpenGame,
-                            onEdit = openEdit,
-                            onDelete = openDelete,
-                        )
+                            SearchTab.GAMES -> PostsTab(
+                                posts = uiState.games,
+                                emptyText = stringResource(R.string.search_no_games),
+                                currentUsername = currentUsername,
+                                viewModel = viewModel,
+                                onOpenThread = onOpenThread,
+                                onOpenProfile = onOpenProfile,
+                                onOpenGame = onOpenGame,
+                                onEdit = openEdit,
+                                onDelete = openDelete,
+                            )
+                        }
                     }
                 }
             }
@@ -384,7 +434,6 @@ fun SearchScreen(
 private fun SearchTab.labelRes(): Int = when (this) {
     SearchTab.POSTS -> R.string.search_tab_posts
     SearchTab.USERS -> R.string.search_tab_users
-    SearchTab.TAGS -> R.string.search_tab_tags
     SearchTab.GAMES -> R.string.search_tab_games
 }
 
@@ -417,7 +466,7 @@ private fun SearchHint(tab: SearchTab) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            if (tab == SearchTab.TAGS) {
+            if (tab == SearchTab.POSTS) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.search_tag_hint),
@@ -426,7 +475,242 @@ private fun SearchHint(tab: SearchTab) {
                     textAlign = TextAlign.Center,
                 )
             }
+            if (tab == SearchTab.POSTS || tab == SearchTab.USERS) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.search_mention_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun SuggestionDropdown(
+    users: List<User>,
+    tags: List<SuggestedTag>,
+    onUserClick: (User) -> Unit,
+    onTagClick: (SuggestedTag) -> Unit,
+) {
+    val description = stringResource(R.string.search_suggestions_desc)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .semantics { contentDescription = description },
+        shape = FlaxiaCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 240.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (users.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.search_suggest_users_title),
+                    modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                users.forEach { user ->
+                    SuggestionUserRow(user = user, onClick = { onUserClick(user) })
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.search_suggest_tags_title),
+                    modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                tags.forEach { tag ->
+                    SuggestionTagRow(tag = tag, onClick = { onTagClick(tag) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionUserRow(
+    user: User,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        UserAvatar(
+            avatarKey = user.avatarKey,
+            username = user.username,
+            displayName = user.displayName,
+            size = 32.dp,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = user.displayName?.takeIf { it.isNotBlank() } ?: user.username,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "@${user.username}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SuggestionTagRow(
+    tag: SuggestedTag,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "#${tag.tag}",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (tag.count > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatCount(tag.count),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentSearchesPanel(
+    entries: List<String>,
+    onSelect: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onClearAll: () -> Unit,
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        shape = FlaxiaCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.search_recent_title),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                TextButton(
+                    onClick = { confirmClear = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(stringResource(R.string.search_recent_clear))
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 160.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                entries.forEach { entry ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = { onSelect(entry) }, role = Role.Button)
+                            .padding(start = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        IconButton(onClick = { onRemove(entry) }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.search_recent_remove),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.search_recent_clear_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = { Text(stringResource(R.string.search_recent_clear_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        onClearAll()
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_recent_clear_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.search_cancel))
+                }
+            },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+        )
     }
 }
 
@@ -442,27 +726,31 @@ private fun PostsTab(
     onEdit: (Post) -> Unit,
     onDelete: (Post) -> Unit,
 ) {
-    if (posts.isEmpty()) {
-        EmptyState(text = emptyText)
-        return
-    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
-        items(posts, key = { it.id }) { post ->
-            Column {
-                SearchPostCard(
-                    post = post,
-                    currentUsername = currentUsername,
-                    viewModel = viewModel,
-                    onOpenThread = onOpenThread,
-                    onOpenProfile = onOpenProfile,
-                    onOpenGame = onOpenGame,
-                    onEdit = onEdit,
-                    onDelete = onDelete,
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (posts.isEmpty()) {
+            item(key = "empty") {
+                Box(modifier = Modifier.fillParentMaxSize()) {
+                    EmptyState(text = emptyText)
+                }
+            }
+        } else {
+            items(posts, key = { it.id }) { post ->
+                Column {
+                    SearchPostCard(
+                        post = post,
+                        currentUsername = currentUsername,
+                        viewModel = viewModel,
+                        onOpenThread = onOpenThread,
+                        onOpenProfile = onOpenProfile,
+                        onOpenGame = onOpenGame,
+                        onEdit = onEdit,
+                        onDelete = onDelete,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         }
     }
@@ -473,16 +761,20 @@ private fun UsersTab(
     users: List<User>,
     onOpenProfile: (String) -> Unit,
 ) {
-    if (users.isEmpty()) {
-        EmptyState(text = stringResource(R.string.search_no_users))
-        return
-    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
-        items(users, key = { it.id.ifBlank { it.username } }) { user ->
-            UserRow(user = user, onClick = { onOpenProfile(user.username) })
+        if (users.isEmpty()) {
+            item(key = "empty") {
+                Box(modifier = Modifier.fillParentMaxSize()) {
+                    EmptyState(text = stringResource(R.string.search_no_users))
+                }
+            }
+        } else {
+            items(users, key = { it.id.ifBlank { it.username } }) { user ->
+                UserRow(user = user, onClick = { onOpenProfile(user.username) })
+            }
         }
     }
 }
@@ -545,42 +837,6 @@ private fun UserRow(
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
-}
-
-@Composable
-private fun TagSuggestionChip(
-    suggestion: SuggestedTag,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = FlaxiaPillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.clickable(onClick = onClick, role = Role.Button),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "#${suggestion.tag}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (suggestion.count > 0) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = suggestion.count.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        }
     }
 }
 

@@ -10,13 +10,18 @@ import io.github.mikan256.flaxiapulse.data.api.GameTitleRequest
 import io.github.mikan256.flaxiapulse.data.api.MyTitlesResponse
 import io.github.mikan256.flaxiapulse.data.api.ProfileUpdateRequest
 import io.github.mikan256.flaxiapulse.data.api.UploadableFile
+import io.github.mikan256.flaxiapulse.data.api.User
+import io.github.mikan256.flaxiapulse.data.api.UserListPage
 import io.github.mikan256.flaxiapulse.data.api.UserResponse
 import io.github.mikan256.flaxiapulse.data.api.awardGameTitle
 import io.github.mikan256.flaxiapulse.data.api.createGameTitle
 import io.github.mikan256.flaxiapulse.data.api.equipTitle
 import io.github.mikan256.flaxiapulse.data.api.follow
+import io.github.mikan256.flaxiapulse.data.api.getFollowers
+import io.github.mikan256.flaxiapulse.data.api.getFollowing
 import io.github.mikan256.flaxiapulse.data.api.getMyTitles
 import io.github.mikan256.flaxiapulse.data.api.getUser
+import io.github.mikan256.flaxiapulse.data.api.getUserSuggestions
 import io.github.mikan256.flaxiapulse.data.api.unfollow
 import io.github.mikan256.flaxiapulse.data.api.updateProfile
 import io.github.mikan256.flaxiapulse.data.api.updateProfileMultipart
@@ -28,6 +33,24 @@ class UserRepository(
     private val authManager: AuthManager,
 ) {
     suspend fun getUser(username: String): UserResponse = api.getUser(username)
+
+    suspend fun getFollowers(
+        username: String,
+        cursor: String? = null,
+        limit: Int = 20,
+    ): UserListPage = api.getFollowers(username, cursor, limit)
+
+    suspend fun getFollowing(
+        username: String,
+        cursor: String? = null,
+        limit: Int = 20,
+    ): UserListPage = api.getFollowing(username, cursor, limit)
+
+    suspend fun getUserSuggestions(query: String, limit: Int = 10): List<User> {
+        val prefix = query.trim().removePrefix("@").trim()
+        if (prefix.isEmpty()) return emptyList()
+        return api.getUserSuggestions(prefix, limit).users
+    }
 
     suspend fun follow(username: String): FollowResponse =
         authedCall(authManager) { api.follow(username) }

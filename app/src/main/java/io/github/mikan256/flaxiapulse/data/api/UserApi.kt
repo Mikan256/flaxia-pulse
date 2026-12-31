@@ -15,6 +15,41 @@ import okhttp3.RequestBody.Companion.toRequestBody
 suspend fun FlaxiaApi.getUser(username: String): UserResponse =
     decode(UserResponse.serializer(), get(urlBuilder("api", "users", username).build()))
 
+suspend fun FlaxiaApi.getFollowers(
+    username: String,
+    cursor: String? = null,
+    limit: Int = 20,
+): UserListPage {
+    val builder = urlBuilder("api", "users", username, "followers").apply {
+        addQueryParameter("limit", limit.coerceIn(1, 50).toString())
+        if (!cursor.isNullOrBlank()) addQueryParameter("cursor", cursor)
+    }
+    return decode(UserListPage.serializer(), get(builder.build()))
+}
+
+suspend fun FlaxiaApi.getFollowing(
+    username: String,
+    cursor: String? = null,
+    limit: Int = 20,
+): UserListPage {
+    val builder = urlBuilder("api", "users", username, "following").apply {
+        addQueryParameter("limit", limit.coerceIn(1, 50).toString())
+        if (!cursor.isNullOrBlank()) addQueryParameter("cursor", cursor)
+    }
+    return decode(UserListPage.serializer(), get(builder.build()))
+}
+
+suspend fun FlaxiaApi.getUserSuggestions(
+    query: String,
+    limit: Int = 10,
+): UserSuggestionsResponse {
+    val builder = urlBuilder("api", "users", "suggest").apply {
+        addQueryParameter("q", query)
+        addQueryParameter("limit", limit.coerceIn(1, 20).toString())
+    }
+    return decode(UserSuggestionsResponse.serializer(), get(builder.build()))
+}
+
 suspend fun FlaxiaApi.follow(username: String): FollowResponse =
     decode(FollowResponse.serializer(), postEmpty(urlBuilder("api", "users", username, "follow").build()))
 

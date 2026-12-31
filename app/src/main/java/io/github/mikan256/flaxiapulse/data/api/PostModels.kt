@@ -161,6 +161,7 @@ data class BookmarkResponse(
 @Serializable
 data class CreatePostRequest(
     val text: String,
+    @SerialName("quotedPostId") val quotedPostId: String? = null,
 )
 
 @Serializable
@@ -221,6 +222,7 @@ data class CommitPostRequest(
     val text: String,
     val attachments: List<AttachmentInput>? = null,
     @SerialName("scheduledAt") val scheduledAt: String? = null,
+    @SerialName("quotedPostId") val quotedPostId: String? = null,
 )
 
 @Serializable

@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -28,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,20 +68,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.Attachment
 import io.github.mikan256.flaxiapulse.data.api.Post
+import io.github.mikan256.flaxiapulse.data.api.SuggestedTag
+import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.vault.VaultState
 import io.github.mikan256.flaxiapulse.ui.components.CounterText
@@ -94,8 +103,12 @@ import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.LoginPrompt
 import io.github.mikan256.flaxiapulse.ui.components.PillTabRow
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
+import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.activeCompletionToken
+import io.github.mikan256.flaxiapulse.util.applyCompletion
+import io.github.mikan256.flaxiapulse.util.formatCount
 import io.github.mikan256.flaxiapulse.util.formatScheduledDateTime
 import java.time.Instant
 import java.time.LocalDate
@@ -103,6 +116,8 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,6 +141,24 @@ fun TimelineScreen(
     var editTarget by remember { mutableStateOf<Post?>(null) }
     var deleteTarget by remember { mutableStateOf<Post?>(null) }
     var draftsPanelOpen by remember { mutableStateOf(false) }
+    val recommendedListState = rememberLazyListState()
+    val followingListState = rememberLazyListState()
+    val globalListState = rememberLazyListState()
+    val activeListState = when (uiState.selectedTab) {
+        TimelineTab.RECOMMENDED -> recommendedListState
+        TimelineTab.FOLLOWING -> followingListState
+        TimelineTab.GLOBAL -> globalListState
+    }
+    val feedScrolled by remember(activeListState) {
+        derivedStateOf {
+            activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val showComposeFab = if (uiState.selectedTab == TimelineTab.FOLLOWING && !uiState.isLoggedIn) {
+        true
+    } else {
+        feedScrolled
+    }
 
     val attachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -136,6 +169,7 @@ fun TimelineScreen(
     }
 
     val myUsername = (authState as? AuthState.LoggedIn)?.user?.username
+    val currentUser = (authState as? AuthState.LoggedIn)?.user
     val attachmentOpenError = stringResource(R.string.timeline_attachment_open_error)
     val openAttachment: (Attachment) -> Unit = { attachment ->
         val url = MediaUrls.attachmentUrl(attachment)
@@ -199,13 +233,6 @@ fun TimelineScreen(
                                 )
                             }
                         }
-                        IconButton(onClick = viewModel::refresh) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.action_refresh),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -226,20 +253,22 @@ fun TimelineScreen(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = viewModel::onComposeClicked,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 2.dp,
-                    pressedElevation = 4.dp,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.action_compose),
-                )
+            if (showComposeFab) {
+                FloatingActionButton(
+                    onClick = viewModel::onComposeClicked,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.action_compose),
+                    )
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -254,6 +283,9 @@ fun TimelineScreen(
                 TimelineTab.RECOMMENDED -> {
                     FeedContent(
                         feed = uiState.recommended,
+                        listState = recommendedListState,
+                        currentUser = currentUser,
+                        onComposeClick = viewModel::onComposeClicked,
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
                         onOpenThread = onOpenThread,
@@ -279,6 +311,9 @@ fun TimelineScreen(
                     } else {
                         FeedContent(
                             feed = uiState.following,
+                            listState = followingListState,
+                            currentUser = currentUser,
+                            onComposeClick = viewModel::onComposeClicked,
                             onRefresh = viewModel::refresh,
                             onLoadMore = viewModel::loadMore,
                             onOpenThread = onOpenThread,
@@ -299,6 +334,9 @@ fun TimelineScreen(
                 TimelineTab.GLOBAL -> {
                     FeedContent(
                         feed = uiState.global,
+                        listState = globalListState,
+                        currentUser = currentUser,
+                        onComposeClick = viewModel::onComposeClicked,
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
                         onOpenThread = onOpenThread,
@@ -322,6 +360,7 @@ fun TimelineScreen(
     if (uiState.composerOpen) {
         ComposerSheet(
             text = uiState.composerText,
+            currentUser = currentUser,
             attachments = uiState.composerAttachments,
             submitting = uiState.isPosting,
             error = uiState.composerError,
@@ -429,6 +468,9 @@ fun TimelineScreen(
 @Composable
 private fun FeedContent(
     feed: FeedPageState,
+    listState: LazyListState,
+    currentUser: User?,
+    onComposeClick: () -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenThread: (String) -> Unit,
@@ -444,39 +486,54 @@ private fun FeedContent(
     onPlayGame: (String) -> Unit,
     onOpenAttachment: (Attachment) -> Unit,
 ) {
+    val refreshing = feed.isRefreshing || (feed.isLoading && feed.loaded)
     PullToRefreshBox(
-        isRefreshing = feed.isRefreshing,
+        isRefreshing = refreshing,
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize(),
     ) {
-        when {
-            feed.isLoading && feed.posts.isEmpty() -> LoadingState()
-            feed.error != null && feed.posts.isEmpty() -> ErrorState(message = feed.error, onRetry = onRefresh)
-            else -> {
-                val listState = rememberLazyListState()
-                val shouldLoadMore by remember {
-                    derivedStateOf {
-                        val info = listState.layoutInfo
-                        val total = info.totalItemsCount
-                        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                        total > 0 && lastVisible >= total - 4
-                    }
-                }
-                LaunchedEffect(shouldLoadMore, feed.posts.size, feed.nextCursor) {
-                    if (shouldLoadMore) onLoadMore()
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 96.dp),
-                ) {
-                    if (feed.posts.isEmpty() && feed.loaded) {
-                        item(key = "empty") {
-                            Box(modifier = Modifier.fillParentMaxSize()) {
-                                EmptyState(stringResource(R.string.timeline_empty))
-                            }
+        val shouldLoadMore by remember {
+            derivedStateOf {
+                val info = listState.layoutInfo
+                val total = info.totalItemsCount
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                total > 0 && lastVisible >= total - 4
+            }
+        }
+        LaunchedEffect(shouldLoadMore, feed.posts.size, feed.nextCursor) {
+            if (shouldLoadMore) onLoadMore()
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 96.dp),
+        ) {
+            item(key = "composer_prompt") {
+                TimelineComposerPromptBar(user = currentUser, onClick = onComposeClick)
+            }
+            when {
+                feed.isLoading && feed.posts.isEmpty() && !feed.loaded -> {
+                    item(key = "loading") {
+                        Box(modifier = Modifier.fillParentMaxSize()) {
+                            LoadingState()
                         }
                     }
+                }
+                feed.error != null && feed.posts.isEmpty() -> {
+                    item(key = "error") {
+                        Box(modifier = Modifier.fillParentMaxSize()) {
+                            ErrorState(message = feed.error, onRetry = onRefresh)
+                        }
+                    }
+                }
+                feed.posts.isEmpty() && feed.loaded -> {
+                    item(key = "empty") {
+                        Box(modifier = Modifier.fillParentMaxSize()) {
+                            EmptyState(stringResource(R.string.timeline_empty))
+                        }
+                    }
+                }
+                else -> {
                     items(feed.posts, key = { it.id }) { post ->
                         val isOwn = myUsername?.equals(post.username, ignoreCase = true) == true
                         Column {
@@ -551,6 +608,44 @@ private fun FeedContent(
 }
 
 @Composable
+private fun TimelineComposerPromptBar(
+    user: User?,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        UserAvatar(
+            avatarKey = user?.avatarKey,
+            username = user?.username.orEmpty(),
+            displayName = user?.displayName,
+            size = 40.dp,
+        )
+        Spacer(Modifier.width(10.dp))
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onClick, role = Role.Button),
+            shape = FlaxiaPillShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Text(
+                text = stringResource(R.string.compose_placeholder),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun EditPostDialog(
     post: Post,
     onConfirm: (String) -> Unit,
@@ -603,6 +698,7 @@ private fun EditPostDialog(
 @Composable
 private fun ComposerSheet(
     text: String,
+    currentUser: User?,
     attachments: List<PendingAttachment>,
     submitting: Boolean,
     error: String?,
@@ -637,6 +733,81 @@ private fun ComposerSheet(
     val baseLocal = existingLocal ?: defaultLocal
     var showDatePicker by remember { mutableStateOf(false) }
     var pendingDate by remember { mutableStateOf<LocalDate?>(null) }
+
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as? FlaxiaPulseApp)?.container
+    }
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(text = text, selection = TextRange(text.length)))
+    }
+    LaunchedEffect(text) {
+        if (fieldValue.text != text) {
+            fieldValue = TextFieldValue(text = text, selection = TextRange(text.length))
+        }
+    }
+    val cursor = fieldValue.selection.end
+    val activeToken = remember(fieldValue.text, fieldValue.selection) {
+        if (fieldValue.selection.collapsed) {
+            activeCompletionToken(fieldValue.text, cursor)
+        } else {
+            null
+        }
+    }
+    val currentToken by rememberUpdatedState(activeToken)
+    var userSuggestions by remember { mutableStateOf<List<User>>(emptyList()) }
+    var tagSuggestions by remember { mutableStateOf<List<SuggestedTag>>(emptyList()) }
+
+    LaunchedEffect(activeToken?.kind, activeToken?.query, busy) {
+        val token = activeToken
+        if (token == null || token.query.isEmpty() || busy) {
+            userSuggestions = emptyList()
+            tagSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(COMPOSER_SUGGEST_DEBOUNCE_MS)
+        try {
+            if (token.kind == '@') {
+                val users = container?.userRepository
+                    ?.getUserSuggestions(token.query, limit = COMPOSER_SUGGEST_LIMIT)
+                    .orEmpty()
+                if (currentToken?.kind == token.kind && currentToken?.query == token.query) {
+                    userSuggestions = users
+                    tagSuggestions = emptyList()
+                }
+            } else {
+                val tags = container?.searchRepository
+                    ?.suggestTags(token.query, limit = COMPOSER_SUGGEST_LIMIT)
+                    .orEmpty()
+                if (currentToken?.kind == token.kind && currentToken?.query == token.query) {
+                    tagSuggestions = tags
+                    userSuggestions = emptyList()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (currentToken?.kind == token.kind && currentToken?.query == token.query) {
+                userSuggestions = emptyList()
+                tagSuggestions = emptyList()
+            }
+        }
+    }
+
+    val applySuggestion: (String) -> Unit = { replacement ->
+        val token = activeToken
+        if (token != null && !busy) {
+            val edit = applyCompletion(fieldValue.text, cursor, token, replacement)
+            fieldValue = TextFieldValue(text = edit.text, selection = TextRange(edit.cursor))
+            onTextChange(edit.text)
+        }
+        userSuggestions = emptyList()
+        tagSuggestions = emptyList()
+    }
+
+    val showUserSuggestions = !busy && activeToken?.kind == '@' && userSuggestions.isNotEmpty()
+    val showTagSuggestions = !busy && activeToken?.kind == '#' && tagSuggestions.isNotEmpty()
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -649,92 +820,202 @@ private fun ComposerSheet(
                 .imePadding()
                 .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 20.dp),
         ) {
-            Text(
-                text = stringResource(R.string.compose_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.size(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.compose_title),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                IconButton(onClick = onDismiss, enabled = !busy) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.timeline_compose_close),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (currentUser != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UserAvatar(
+                        avatarKey = currentUser.avatarKey,
+                        username = currentUser.username,
+                        displayName = currentUser.displayName,
+                        size = 36.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentUser.displayName?.takeIf { it.isNotBlank() }
+                                ?: currentUser.username,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (currentUser.username.isNotBlank()) {
+                            Text(
+                                text = "@${currentUser.username}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
             OutlinedTextField(
-                value = text,
-                onValueChange = onTextChange,
+                value = fieldValue,
+                onValueChange = { updated ->
+                    fieldValue = updated
+                    if (updated.text != text) onTextChange(updated.text)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 140.dp),
+                    .heightIn(min = 128.dp),
                 shape = FlaxiaInputShape,
                 placeholder = { Text(stringResource(R.string.compose_placeholder)) },
                 enabled = !busy,
                 isError = text.length > PostText.MAX_LENGTH,
                 maxLines = 8,
             )
-            Spacer(Modifier.size(6.dp))
+            Spacer(Modifier.size(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = onPickFiles,
-                    enabled = !busy,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_attach),
-                        contentDescription = stringResource(R.string.timeline_attach),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
                 if (submitting) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.timeline_uploading),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            Spacer(Modifier.size(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    selected = scheduledAt != null,
-                    onClick = {
-                        showDatePicker = true
-                    },
-                    enabled = !busy,
-                    shape = FlaxiaPillShape,
-                    label = { Text(stringResource(R.string.timeline_schedule_toggle)) },
-                )
                 Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = {
-                        showDatePicker = true
-                    },
-                    enabled = !busy,
+                CounterText(count = text.length, max = PostText.MAX_LENGTH)
+            }
+            if (showUserSuggestions || showTagSuggestions) {
+                Spacer(Modifier.size(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaInputShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Text(
-                        stringResource(
-                            if (scheduledAt == null) {
-                                R.string.timeline_schedule_select
-                            } else {
-                                R.string.timeline_schedule_change
-                            },
-                        ),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 208.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        if (showUserSuggestions) {
+                            Text(
+                                text = stringResource(R.string.timeline_compose_suggestions_user),
+                                modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            userSuggestions.forEach { user ->
+                                ComposerUserSuggestionRow(
+                                    user = user,
+                                    onClick = { applySuggestion(user.username) },
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.timeline_compose_suggestions_tag),
+                                modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            tagSuggestions.forEach { tag ->
+                                ComposerTagSuggestionRow(
+                                    tag = tag,
+                                    onClick = { applySuggestion(tag.tag) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.size(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.size(8.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = FlaxiaInputShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onPickFiles,
+                        enabled = !busy,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_attach),
+                            contentDescription = stringResource(R.string.timeline_attach),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    FilterChip(
+                        selected = scheduledAt != null,
+                        onClick = { showDatePicker = true },
+                        enabled = !busy,
+                        shape = FlaxiaPillShape,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.DateRange,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text(stringResource(R.string.timeline_schedule_toggle)) },
                     )
+                    Spacer(Modifier.weight(1f))
+                    if (scheduledAt != null) {
+                        TextButton(
+                            onClick = { showDatePicker = true },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.timeline_schedule_change),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                 }
             }
             if (scheduledAt != null) {
+                Spacer(Modifier.size(8.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = FlaxiaInputShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Row(
                         modifier = Modifier.padding(start = 12.dp, end = 4.dp),
@@ -770,15 +1051,16 @@ private fun ComposerSheet(
                         }
                     }
                 }
-                Spacer(Modifier.size(6.dp))
             }
             if (attachments.isNotEmpty()) {
+                Spacer(Modifier.size(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (attachment in attachments) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = FlaxiaInputShape,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Row(
                                 modifier = Modifier.padding(start = 12.dp, end = 4.dp),
@@ -813,9 +1095,8 @@ private fun ComposerSheet(
                         }
                     }
                 }
-                Spacer(Modifier.size(6.dp))
             }
-            Spacer(Modifier.size(6.dp))
+            Spacer(Modifier.size(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -877,14 +1158,14 @@ private fun ComposerSheet(
                 Spacer(Modifier.size(4.dp))
             }
             if (error != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 InlineError(error)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
             }
             if (draftError != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 InlineError(draftError)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
             }
             if (draftMessage != null) {
                 Text(
@@ -892,13 +1173,15 @@ private fun ComposerSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
             }
+            Spacer(Modifier.size(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.size(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CounterText(count = text.length, max = PostText.MAX_LENGTH)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss, enabled = !busy) {
                     Text(stringResource(R.string.action_cancel))
@@ -955,6 +1238,80 @@ private fun ComposerSheet(
         )
     }
 }
+
+@Composable
+private fun ComposerUserSuggestionRow(
+    user: User,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        UserAvatar(
+            avatarKey = user.avatarKey,
+            username = user.username,
+            displayName = user.displayName,
+            size = 32.dp,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = user.displayName?.takeIf { it.isNotBlank() } ?: user.username,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "@${user.username}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComposerTagSuggestionRow(
+    tag: SuggestedTag,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "#${tag.tag}",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (tag.count > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatCount(tag.count),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private const val COMPOSER_SUGGEST_DEBOUNCE_MS = 250L
+private const val COMPOSER_SUGGEST_LIMIT = 8
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -19,8 +19,9 @@
     <string name="arcade_swipe_hint">上下にスワイプして次のゲームへ</string>
     <string name="arcade_share">共有</string>
     <string name="arcade_share_open_failed">共有リンクを開けませんでした</string>
-    <string name="arcade_content_fresh">Fresh</string>
-    <string name="arcade_content_bookmark">ブックマーク</string>
+    <string name="arcade_content_fresh">Fresh %1$s件</string>
+    <string name="arcade_content_bookmark">ブックマーク %1$s件</string>
+    <string name="arcade_content_comments">コメント %1$s件</string>
 
     <string name="arcade_title_created">称号を作成しました</string>
     <string name="arcade_title_awarded">称号を獲得しました</string>

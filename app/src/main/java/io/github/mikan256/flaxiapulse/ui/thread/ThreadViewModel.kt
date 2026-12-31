@@ -46,6 +46,7 @@ data class VideoCommentsUiState(
     val selectedKey: String? = null,
     val comments: List<MediaComment> = emptyList(),
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val loadError: String? = null,
     val text: String = "",
     val timeInput: String = "",
@@ -58,6 +59,7 @@ data class VideoCommentsUiState(
 
 data class ThreadUiState(
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val root: Post? = null,
     val replies: List<Post> = emptyList(),
     val error: String? = null,
@@ -83,6 +85,7 @@ class ThreadViewModel(
 
     private val pendingActions: MutableSet<String> = mutableSetOf()
     private var videoCommentsGeneration: Long = 0L
+    private var loadInFlight: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -94,14 +97,32 @@ class ThreadViewModel(
     }
 
     fun load() {
-        if (_ui.value.isLoading && _ui.value.root != null) return
-        _ui.update { it.copy(isLoading = true, error = null) }
+        if (loadInFlight) return
+        loadInFlight = true
+        _ui.update { it.copy(isLoading = true, isRefreshing = false, error = null) }
+        fetchThread()
+    }
+
+    fun refresh() {
+        val state = _ui.value
+        if (state.root == null) {
+            load()
+            return
+        }
+        if (loadInFlight) return
+        loadInFlight = true
+        _ui.update { it.copy(isRefreshing = true, error = null) }
+        fetchThread()
+    }
+
+    private fun fetchThread() {
         viewModelScope.launch {
             try {
                 val response = postRepository.getThread(postId)
                 _ui.update {
                     it.copy(
                         isLoading = false,
+                        isRefreshing = false,
                         root = response.root,
                         replies = response.replies.distinctBy { reply -> reply.id },
                         error = null,
@@ -110,7 +131,16 @@ class ThreadViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _ui.update { it.copy(isLoading = false, error = e.toUserMessage()) }
+                val message = e.toUserMessage()
+                _ui.update { current ->
+                    if (current.root == null) {
+                        current.copy(isLoading = false, isRefreshing = false, error = message)
+                    } else {
+                        current.copy(isLoading = false, isRefreshing = false, message = message)
+                    }
+                }
+            } finally {
+                loadInFlight = false
             }
         }
     }
@@ -287,6 +317,7 @@ class ThreadViewModel(
                     selectedKey = key,
                     comments = emptyList(),
                     isLoading = true,
+                    isRefreshing = false,
                     loadError = null,
                 ),
             )
@@ -300,13 +331,15 @@ class ThreadViewModel(
         if (!vc.isOpen) return
         val keys = videoAttachmentKeys(state.root)
         val key = vc.selectedKey?.takeIf { it in keys } ?: keys.firstOrNull() ?: return
+        val hasComments = vc.comments.isNotEmpty()
         videoCommentsGeneration++
         val generation = videoCommentsGeneration
         _ui.update { current ->
             current.copy(
                 videoComments = current.videoComments.copy(
                     selectedKey = key,
-                    isLoading = true,
+                    isLoading = !hasComments,
+                    isRefreshing = hasComments,
                     loadError = null,
                 ),
             )
@@ -458,7 +491,8 @@ class ThreadViewModel(
                             timeInput = "",
                             composeError = null,
                             timeError = null,
-                            isLoading = true,
+                            isLoading = currentVc.comments.isEmpty(),
+                            isRefreshing = currentVc.comments.isNotEmpty(),
                             loadError = null,
                         ),
                         message = MESSAGE_VIDEO_COMMENT_POSTED,
@@ -509,6 +543,7 @@ class ThreadViewModel(
                             videoComments = vc.copy(
                                 comments = response.comments.distinctBy { it.id },
                                 isLoading = false,
+                                isRefreshing = false,
                                 loadError = null,
                             ),
                         )
@@ -526,6 +561,7 @@ class ThreadViewModel(
                         current.copy(
                             videoComments = vc.copy(
                                 isLoading = false,
+                                isRefreshing = false,
                                 loadError = e.toUserMessage(),
                             ),
                         )

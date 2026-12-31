@@ -32,6 +32,18 @@ data class User(
 )
 
 @Serializable
+data class UserListPage(
+    val users: List<User> = emptyList(),
+    @SerialName("next_cursor") val nextCursor: String? = null,
+    @SerialName("has_more") val hasMore: Boolean = false,
+)
+
+@Serializable
+data class UserSuggestionsResponse(
+    val users: List<User> = emptyList(),
+)
+
+@Serializable
 data class UpdateProfileRequest(
     @SerialName("display_name") val displayName: String,
     val bio: String = "",

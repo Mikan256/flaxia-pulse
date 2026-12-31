@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_section_stamps">カスタムスタンプ</string>
+    <string name="settings_section_stamps_desc">リアクションに使うスタンプを作成・管理します</string>
     <string name="settings_section_support">サポート</string>
+    <string name="settings_section_support_desc">不具合や改善要望を Flaxia に共有します</string>
     <string name="settings_action_bug_report">バグを報告</string>
     <string name="settings_action_bug_report_subtitle">不具合や改善要望を Flaxia に送信します（ログインが必要です）</string>
 
     <string name="stamp_login_required">Flaxia にログインするとカスタムスタンプを作成・管理できます</string>
     <string name="stamp_loading">読み込み中...</string>
     <string name="stamp_count_format">%1$d / %2$d</string>
+    <string name="stamp_list_title">登録済みスタンプ</string>
+    <string name="stamp_token_format">:%1$s:</string>
     <string name="stamp_empty">まだスタンプがありません</string>
     <string name="stamp_add">スタンプを追加</string>
     <string name="stamp_limit_free">無料プランのスタンプは5個までです</string>

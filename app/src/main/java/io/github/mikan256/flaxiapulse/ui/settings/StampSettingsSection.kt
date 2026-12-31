@@ -23,10 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,47 +146,34 @@ fun StampSettingsSection(modifier: Modifier = Modifier) {
 
     SettingsSection(
         title = stringResource(R.string.settings_section_stamps),
+        description = stringResource(R.string.settings_section_stamps_desc),
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (!isLoggedIn) {
-                Text(
-                    text = stringResource(R.string.stamp_login_required),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-                )
-            } else {
+        if (!isLoggedIn) {
+            SettingsHintRow(
+                text = stringResource(R.string.stamp_login_required),
+                icon = Icons.Default.Star,
+            )
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 val currentLoadError = loadError
                 val currentMessage = message
                 val currentActionError = actionError
                 if (isLoading && stamps.isEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = stringResource(R.string.stamp_loading),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    SettingsLoadingRow(text = stringResource(R.string.stamp_loading))
                 } else if (currentLoadError != null && stamps.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
                     ) {
                         InlineError(currentLoadError)
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { refreshKey++ }) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { refreshKey++ },
+                            shape = FlaxiaPillShape,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text(stringResource(R.string.action_retry))
                         }
                     }
@@ -196,26 +184,36 @@ fun StampSettingsSection(modifier: Modifier = Modifier) {
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = stringResource(R.string.stamp_count_format, stamps.size, limit),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        SettingsIconBadge(icon = Icons.Default.Star)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.stamp_list_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.stamp_count_format, stamps.size, limit),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     if (stamps.isEmpty()) {
+                        SettingsDivider()
                         Text(
                             text = stringResource(R.string.stamp_empty),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         )
                     } else {
+                        SettingsDivider()
                         stamps.forEachIndexed { index, stamp ->
                             if (index > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                )
+                                SettingsDivider()
                             }
                             StampRow(
                                 stamp = stamp,
@@ -225,28 +223,28 @@ fun StampSettingsSection(modifier: Modifier = Modifier) {
                         }
                     }
                     if (currentLoadError != null) {
+                        SettingsDivider()
                         InlineError(
                             message = currentLoadError,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         )
                     }
+                    SettingsDivider()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
                     ) {
-                        Spacer(Modifier.height(12.dp))
                         if (currentMessage != null) {
-                            Text(
+                            SettingsStatusLine(
                                 text = currentMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                tone = SettingsStatusTone.POSITIVE,
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                         }
                         if (currentActionError != null) {
                             InlineError(currentActionError)
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                         }
                         Button(
                             onClick = {
@@ -258,12 +256,12 @@ fun StampSettingsSection(modifier: Modifier = Modifier) {
                             shape = FlaxiaPillShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 46.dp),
+                                .heightIn(min = 48.dp),
                         ) {
                             Text(stringResource(R.string.stamp_add))
                         }
                         if (stamps.size >= limit) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 text = stringResource(
                                     if (isPlus) R.string.stamp_limit_plus else R.string.stamp_limit_free,
@@ -272,7 +270,6 @@ fun StampSettingsSection(modifier: Modifier = Modifier) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
                     }
                 }
             }
@@ -338,10 +335,10 @@ private fun StampRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier.size(46.dp),
         ) {
             AsyncImage(
                 model = imageUrl,
@@ -349,19 +346,29 @@ private fun StampRow(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(4.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(RoundedCornerShape(10.dp)),
                 contentScale = ContentScale.Crop,
             )
         }
         Spacer(Modifier.width(12.dp))
-        Text(
-            text = stamp.name,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stamp.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = stringResource(R.string.stamp_token_format, stamp.name),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         IconButton(
             onClick = onDelete,
             enabled = !busy,

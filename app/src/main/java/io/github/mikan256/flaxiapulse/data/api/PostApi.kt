@@ -55,12 +55,12 @@ suspend fun FlaxiaApi.getPostVersions(postId: String): List<GameVersion> =
         get(urlBuilder("api", "posts", postId, "versions").build()),
     ).versions
 
-suspend fun FlaxiaApi.createPost(text: String): CreatePostResponse =
+suspend fun FlaxiaApi.createPost(text: String, quotedPostId: String? = null): CreatePostResponse =
     decode(
         CreatePostResponse.serializer(),
         postJson(
             urlBuilder("api", "posts").build(),
-            json.encodeToString(CreatePostRequest(text)),
+            json.encodeToString(CreatePostRequest(text, quotedPostId)),
         ),
     )
 

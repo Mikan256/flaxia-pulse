@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +90,7 @@ import io.github.mikan256.flaxiapulse.util.MediaAnchorFormat
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
 import io.github.mikan256.flaxiapulse.util.TimeFormat
+import io.github.mikan256.flaxiapulse.util.formatCount
 
 private val AttachmentMimeTypes = arrayOf(
     "image/*",
@@ -175,16 +177,6 @@ fun ThreadScreen(
                         )
                     }
                 },
-                actions = {
-                    if (isVideoCommentsOpen) {
-                        TextButton(
-                            onClick = viewModel::refreshVideoComments,
-                            enabled = !uiState.videoComments.isLoading,
-                        ) {
-                            Text(stringResource(R.string.thread_video_comments_refresh))
-                        }
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
@@ -200,200 +192,217 @@ fun ThreadScreen(
                 .imePadding(),
         ) {
             val root = uiState.root
-            when {
-                uiState.isLoading && root == null -> {
-                    LoadingState(modifier = Modifier.weight(1f))
-                }
-                uiState.error != null && root == null -> {
-                    ErrorState(
-                        message = uiState.error.orEmpty(),
-                        onRetry = viewModel::load,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                uiState.videoComments.isOpen -> {
-                    VideoCommentsPanel(
-                        state = uiState.videoComments,
-                        videoKeys = videoKeys,
-                        isLoggedIn = uiState.isLoggedIn,
-                        onRefresh = viewModel::refreshVideoComments,
-                        onSelectVideo = viewModel::selectVideoAttachment,
-                        onTextChange = viewModel::onVideoCommentTextChange,
-                        onTimeChange = viewModel::onVideoCommentTimeChange,
-                        onPositionChange = viewModel::onVideoCommentPositionChange,
-                        onColorChange = viewModel::onVideoCommentColorChange,
-                        onSend = viewModel::sendVideoComment,
-                        onLogin = {
-                            viewModel.closeVideoComments()
-                            onOpenAccount()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
-                }
-                root != null -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(bottom = 12.dp),
-                    ) {
-                        item(key = "root_${root.id}") {
-                            Column {
-                                PostCard(
-                                    post = root,
-                                    onClick = {},
-                                    onProfileClick = onOpenProfile,
-                                    onReplyClick = {},
-                                    onFreshClick = { viewModel.toggleFresh(root.id) },
-                                    onReloadClick = { viewModel.toggleReload(root.id) },
-                                    onBookmarkClick = { viewModel.toggleBookmark(root.id) },
-                                    onReactionToggle = { emoji ->
-                                        viewModel.toggleReaction(root, emoji)
-                                    },
-                                    onPollVote = { pollId, optionId ->
-                                        viewModel.votePoll(root.id, pollId, optionId)
-                                    },
-                                    onPlayGame = if (root.payloadKey != null || root.swfKey != null) {
-                                        { onOpenGame(root.id) }
-                                    } else {
-                                        null
-                                    },
-                                    onEdit = if (isOwnPost(root)) {
-                                        { editTarget = root }
-                                    } else {
-                                        null
-                                    },
-                                    onDelete = if (isOwnPost(root)) {
-                                        { deleteTarget = root }
-                                    } else {
-                                        null
-                                    },
-                                    onAttachmentClick = { attachment ->
-                                        openAttachment(context, attachment)
-                                    },
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
+            if (uiState.videoComments.isOpen) {
+                VideoCommentsPanel(
+                    state = uiState.videoComments,
+                    videoKeys = videoKeys,
+                    isLoggedIn = uiState.isLoggedIn,
+                    onRefresh = viewModel::refreshVideoComments,
+                    onSelectVideo = viewModel::selectVideoAttachment,
+                    onTextChange = viewModel::onVideoCommentTextChange,
+                    onTimeChange = viewModel::onVideoCommentTimeChange,
+                    onPositionChange = viewModel::onVideoCommentPositionChange,
+                    onColorChange = viewModel::onVideoCommentColorChange,
+                    onSend = viewModel::sendVideoComment,
+                    onLogin = {
+                        viewModel.closeVideoComments()
+                        onOpenAccount()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = uiState.isRefreshing,
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    when {
+                        uiState.isLoading && root == null -> {
+                            LoadingState(modifier = Modifier.fillMaxSize())
                         }
-                        if (videoKeys.isNotEmpty()) {
-                            item(key = "video_comments_entry") {
-                                Surface(
-                                    onClick = { viewModel.openVideoComments() },
-                                    color = MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "▶",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.thread_video_comments),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.thread_video_comments_subtitle),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Text(
-                                            text = "›",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uiState.error != null && root == null -> {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                item(key = "thread_error") {
+                                    Box(modifier = Modifier.fillParentMaxSize()) {
+                                        ErrorState(
+                                            message = uiState.error.orEmpty(),
+                                            onRetry = viewModel::load,
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
-                        item(key = "replies_header") {
-                            Text(
-                                text = stringResource(R.string.thread_replies_header, uiState.replies.size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                letterSpacing = 0.8.sp,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            )
-                        }
-                        if (uiState.replies.isEmpty()) {
-                            item(key = "no_replies") {
-                                Text(
-                                    text = stringResource(R.string.replies_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                )
-                            }
-                        }
-                        items(uiState.replies, key = { it.id }) { reply ->
-                            val depth = reply.depth.coerceIn(0, 3)
-                            val connectorColor = MaterialTheme.colorScheme.outlineVariant
-                            Column(
-                                modifier = Modifier
-                                    .drawBehind {
-                                        if (depth > 0) {
-                                            val x = 5.dp.toPx()
-                                            drawLine(
-                                                color = connectorColor,
-                                                start = Offset(x, 0f),
-                                                end = Offset(x, size.height),
-                                                strokeWidth = 2.dp.toPx(),
-                                            )
-                                        }
-                                    }
-                                    .padding(start = (depth * 14).dp),
+                        root != null -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 12.dp),
                             ) {
-                                PostCard(
-                                    post = reply,
-                                    compact = true,
-                                    onClick = {},
-                                    onProfileClick = onOpenProfile,
-                                    onReplyClick = {},
-                                    onFreshClick = { viewModel.toggleFresh(reply.id) },
-                                    onReloadClick = { viewModel.toggleReload(reply.id) },
-                                    onBookmarkClick = { viewModel.toggleBookmark(reply.id) },
-                                    onReactionToggle = { emoji ->
-                                        viewModel.toggleReaction(reply, emoji)
-                                    },
-                                    onPollVote = { pollId, optionId ->
-                                        viewModel.votePoll(reply.id, pollId, optionId)
-                                    },
-                                    onPlayGame = if (reply.payloadKey != null || reply.swfKey != null) {
-                                        { onOpenGame(reply.id) }
-                                    } else {
-                                        null
-                                    },
-                                    onEdit = if (isOwnPost(reply)) {
-                                        { editTarget = reply }
-                                    } else {
-                                        null
-                                    },
-                                    onDelete = if (isOwnPost(reply)) {
-                                        { deleteTarget = reply }
-                                    } else {
-                                        null
-                                    },
-                                    onAttachmentClick = { attachment ->
-                                        openAttachment(context, attachment)
-                                    },
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                item(key = "root_${root.id}") {
+                                    Column {
+                                        PostCard(
+                                            post = root,
+                                            onClick = {},
+                                            onProfileClick = onOpenProfile,
+                                            onReplyClick = {},
+                                            onFreshClick = { viewModel.toggleFresh(root.id) },
+                                            onReloadClick = { viewModel.toggleReload(root.id) },
+                                            onBookmarkClick = { viewModel.toggleBookmark(root.id) },
+                                            onReactionToggle = { emoji ->
+                                                viewModel.toggleReaction(root, emoji)
+                                            },
+                                            onPollVote = { pollId, optionId ->
+                                                viewModel.votePoll(root.id, pollId, optionId)
+                                            },
+                                            onPlayGame = if (root.payloadKey != null || root.swfKey != null) {
+                                                { onOpenGame(root.id) }
+                                            } else {
+                                                null
+                                            },
+                                            onEdit = if (isOwnPost(root)) {
+                                                { editTarget = root }
+                                            } else {
+                                                null
+                                            },
+                                            onDelete = if (isOwnPost(root)) {
+                                                { deleteTarget = root }
+                                            } else {
+                                                null
+                                            },
+                                            onAttachmentClick = { attachment ->
+                                                openAttachment(context, attachment)
+                                            },
+                                        )
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                                if (videoKeys.isNotEmpty()) {
+                                    item(key = "video_comments_entry") {
+                                        Surface(
+                                            onClick = { viewModel.openVideoComments() },
+                                            color = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "▶",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = stringResource(R.string.thread_video_comments),
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.thread_video_comments_subtitle),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "›",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                                item(key = "replies_header") {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.thread_replies_header,
+                                            formatCount(uiState.replies.size),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        letterSpacing = 0.8.sp,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    )
+                                }
+                                if (uiState.replies.isEmpty()) {
+                                    item(key = "no_replies") {
+                                        Text(
+                                            text = stringResource(R.string.replies_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+                                        )
+                                    }
+                                }
+                                items(uiState.replies, key = { it.id }) { reply ->
+                                    val depth = reply.depth.coerceIn(0, 3)
+                                    val connectorColor = MaterialTheme.colorScheme.outlineVariant
+                                    Column(
+                                        modifier = Modifier
+                                            .drawBehind {
+                                                if (depth > 0) {
+                                                    val x = 5.dp.toPx()
+                                                    drawLine(
+                                                        color = connectorColor,
+                                                        start = Offset(x, 0f),
+                                                        end = Offset(x, size.height),
+                                                        strokeWidth = 2.dp.toPx(),
+                                                    )
+                                                }
+                                            }
+                                            .padding(start = (depth * 14).dp),
+                                    ) {
+                                        PostCard(
+                                            post = reply,
+                                            compact = true,
+                                            onClick = {},
+                                            onProfileClick = onOpenProfile,
+                                            onReplyClick = {},
+                                            onFreshClick = { viewModel.toggleFresh(reply.id) },
+                                            onReloadClick = { viewModel.toggleReload(reply.id) },
+                                            onBookmarkClick = { viewModel.toggleBookmark(reply.id) },
+                                            onReactionToggle = { emoji ->
+                                                viewModel.toggleReaction(reply, emoji)
+                                            },
+                                            onPollVote = { pollId, optionId ->
+                                                viewModel.votePoll(reply.id, pollId, optionId)
+                                            },
+                                            onPlayGame = if (reply.payloadKey != null || reply.swfKey != null) {
+                                                { onOpenGame(reply.id) }
+                                            } else {
+                                                null
+                                            },
+                                            onEdit = if (isOwnPost(reply)) {
+                                                { editTarget = reply }
+                                            } else {
+                                                null
+                                            },
+                                            onDelete = if (isOwnPost(reply)) {
+                                                { deleteTarget = reply }
+                                            } else {
+                                                null
+                                            },
+                                            onAttachmentClick = { attachment ->
+                                                openAttachment(context, attachment)
+                                            },
+                                        )
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
                             }
                         }
                     }
+                }
+                if (root != null) {
                     ReplyBar(
                         isLoggedIn = uiState.isLoggedIn,
                         text = uiState.replyText,
@@ -601,7 +610,9 @@ private fun VideoCommentsPanel(
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             )
         }
-        Box(
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -612,17 +623,27 @@ private fun VideoCommentsPanel(
                     LoadingState(modifier = Modifier.fillMaxSize())
                 }
                 loadError != null && state.comments.isEmpty() -> {
-                    ErrorState(
-                        message = loadError,
-                        onRetry = onRefresh,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item(key = "video_comments_initial_error") {
+                            Box(modifier = Modifier.fillParentMaxSize()) {
+                                ErrorState(
+                                    message = loadError,
+                                    onRetry = onRefresh,
+                                )
+                            }
+                        }
+                    }
                 }
                 state.comments.isEmpty() -> {
-                    EmptyState(
-                        text = stringResource(R.string.thread_video_comments_empty),
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item(key = "video_comments_empty") {
+                            Box(modifier = Modifier.fillParentMaxSize()) {
+                                EmptyState(
+                                    text = stringResource(R.string.thread_video_comments_empty),
+                                )
+                            }
+                        }
+                    }
                 }
                 else -> {
                     LazyColumn(

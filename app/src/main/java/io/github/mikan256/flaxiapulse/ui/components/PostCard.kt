@@ -1,5 +1,6 @@
 package io.github.mikan256.flaxiapulse.ui.components
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,30 +16,35 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
@@ -71,20 +80,61 @@ import io.github.mikan256.flaxiapulse.data.api.Poll
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.ReactionSummary
 import io.github.mikan256.flaxiapulse.data.api.Stamp
+import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveDark
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveLight
 import io.github.mikan256.flaxiapulse.util.LinkText
 import io.github.mikan256.flaxiapulse.util.MediaAnchorFormat
 import io.github.mikan256.flaxiapulse.util.MediaUrls
+import io.github.mikan256.flaxiapulse.util.PostText
 import io.github.mikan256.flaxiapulse.util.TimeFormat
+import io.github.mikan256.flaxiapulse.util.extensionOf
+import io.github.mikan256.flaxiapulse.util.filenameForKey
+import io.github.mikan256.flaxiapulse.util.formatCount
+import io.github.mikan256.flaxiapulse.util.generateShareText
+import io.github.mikan256.flaxiapulse.util.postUrl
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private val PresetReactions = listOf(
     "👍", "❤️", "😂", "🎉", "🔥", "👀", "😮", "😢",
     "🙏", "✨", "💯", "🍀", "👏", "🤔", "😊", "🥰",
 )
+
+private val AUDIO_KEY_EXTENSIONS = setOf("mp3", "wav", "ogg", "m4a", "aac", "flac")
+private val IMAGE_KEY_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp")
+
+private fun attachmentKind(attachment: Attachment): String {
+    val declared = attachment.kind.lowercase()
+    if (declared == "image" || declared == "video" || declared == "audio" || declared == "document") {
+        return declared
+    }
+    val key = attachment.r2Key
+    return when {
+        MediaAnchorFormat.isVideoAttachmentKey(key) -> "video"
+        key.startsWith("audio/") || extensionOf(key) in AUDIO_KEY_EXTENSIONS -> "audio"
+        extensionOf(key) in IMAGE_KEY_EXTENSIONS -> "image"
+        else -> "document"
+    }
+}
+
+private fun resolvedAttachmentUrl(attachment: Attachment, kind: String): String? =
+    MediaUrls.attachmentUrl(attachment)
+        ?: MediaUrls.attachmentUrl(kind, attachment.r2Key)
+
+private fun legacyMediaKind(gifKey: String): String = when {
+    gifKey.startsWith("audio/") || extensionOf(gifKey) in AUDIO_KEY_EXTENSIONS -> "audio"
+    gifKey.startsWith("video/") || MediaAnchorFormat.isVideoAttachmentKey(gifKey) -> "video"
+    else -> "image"
+}
+
+private fun legacyMediaUrl(gifKey: String, kind: String): String? = when (kind) {
+    "video" -> MediaUrls.attachmentUrl("video", gifKey)
+    "audio" -> MediaUrls.attachmentUrl("audio", gifKey)
+    else -> MediaUrls.legacyGifUrl(gifKey)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -104,17 +154,49 @@ fun PostCard(
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     onAttachmentClick: ((Attachment) -> Unit)? = null,
+    onQuotePosted: (() -> Unit)? = null,
 ) {
     val imageAttachments = remember(post.attachments) {
         post.attachments
-            .filter { it.kind.equals("image", ignoreCase = true) && it.r2Key.isNotBlank() }
+            .filter { attachmentKind(it) == "image" && it.r2Key.isNotBlank() }
             .sortedBy { it.position }
     }
-    val otherAttachments = remember(post.attachments) {
-        post.attachments.filter { !it.kind.equals("image", ignoreCase = true) && it.r2Key.isNotBlank() }
+    val videoAttachments = remember(post.attachments) {
+        post.attachments
+            .filter { attachmentKind(it) == "video" && it.r2Key.isNotBlank() }
+            .sortedBy { it.position }
     }
-    val legacyGifUrl = remember(post.gifKey) {
-        post.gifKey?.takeIf { it.isNotBlank() }?.let { MediaUrls.legacyGifUrl(it) }
+    val audioAttachments = remember(post.attachments) {
+        post.attachments
+            .filter { attachmentKind(it) == "audio" && it.r2Key.isNotBlank() }
+            .sortedBy { it.position }
+    }
+    val documentAttachments = remember(post.attachments) {
+        post.attachments
+            .filter { attachmentKind(it) == "document" && it.r2Key.isNotBlank() }
+            .sortedBy { it.position }
+    }
+    val imageUrls = remember(imageAttachments) {
+        imageAttachments.mapNotNull { MediaUrls.attachmentUrl("image", it.r2Key) }
+    }
+    val legacyGifKey = remember(post.gifKey) {
+        post.gifKey?.takeIf { it.isNotBlank() }
+    }
+    val legacyKind = remember(legacyGifKey) {
+        legacyGifKey?.let { legacyMediaKind(it) }
+    }
+    val legacyUrl = remember(legacyGifKey, legacyKind) {
+        if (legacyGifKey != null && legacyKind != null) {
+            legacyMediaUrl(legacyGifKey, legacyKind)
+        } else {
+            null
+        }
+    }
+    val legacyImageUrl = remember(imageAttachments, legacyKind, legacyUrl) {
+        if (imageAttachments.isEmpty() && legacyKind == "image") legacyUrl else null
+    }
+    val viewerUrls = remember(imageUrls, legacyImageUrl) {
+        if (imageUrls.isNotEmpty()) imageUrls else listOfNotNull(legacyImageUrl)
     }
     val thumbnailUrl = remember(post.thumbnailKey) {
         MediaUrls.thumbnailUrl(post.thumbnailKey)
@@ -131,7 +213,21 @@ fun PostCard(
     val isOwnPost = myUsername != null && post.username.equals(myUsername, ignoreCase = true)
     val canReport = myUsername != null && !isOwnPost
     val previewUrl = remember(post.text) { LinkText.extractFirstUrl(post.text) }
+    val singleImageDescription = stringResource(R.string.content_image)
+    val audioDefaultTitle = stringResource(R.string.audio_attachment_default_title)
+    val quoteLoginRequiredMessage = stringResource(R.string.quote_dialog_login_required)
+    val quotePostedMessage = stringResource(R.string.quote_posted)
     var showReportDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    var showQuoteDialog by remember { mutableStateOf(false) }
+    var viewerIndex by remember(post.id) { mutableStateOf<Int?>(null) }
+    val requestQuote: () -> Unit = {
+        if (myUsername == null) {
+            Toast.makeText(context, quoteLoginRequiredMessage, Toast.LENGTH_SHORT).show()
+        } else {
+            showQuoteDialog = true
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -215,24 +311,46 @@ fun PostCard(
             }
 
             if (imageAttachments.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                AttachmentImages(imageAttachments)
-            } else if (legacyGifUrl != null) {
-                Spacer(Modifier.height(12.dp))
-                AsyncImage(
-                    model = legacyGifUrl,
-                    contentDescription = stringResource(R.string.content_image),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(FlaxiaInputShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                Spacer(Modifier.height(if (compact) 10.dp else 12.dp))
+                AttachmentImages(
+                    attachments = imageAttachments,
+                    onImageClick = { index -> viewerIndex = index },
                 )
+            } else if (legacyKind != null && legacyUrl != null) {
+                Spacer(Modifier.height(if (compact) 10.dp else 12.dp))
+                when (legacyKind) {
+                    "video" -> VideoEmbed(
+                        postId = post.id,
+                        attachmentKey = legacyGifKey.orEmpty(),
+                        videoUrl = legacyUrl,
+                    )
+                    "audio" -> AudioEmbed(
+                        audioUrl = legacyUrl,
+                        title = filenameForKey(legacyGifKey.orEmpty())
+                            .takeUnless { it == "attachment" }
+                            ?: audioDefaultTitle,
+                    )
+                    else -> Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(FlaxiaInputShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable(role = Role.Button) { viewerIndex = 0 }
+                            .semantics { contentDescription = singleImageDescription },
+                    ) {
+                        AsyncImage(
+                            model = legacyUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                }
             }
 
             if (isGame) {
-                if (thumbnailUrl != null && imageAttachments.isEmpty() && legacyGifUrl == null) {
+                if (thumbnailUrl != null && imageAttachments.isEmpty() && legacyKind == null) {
                     Spacer(Modifier.height(12.dp))
                     AsyncImage(
                         model = thumbnailUrl,
@@ -264,54 +382,41 @@ fun PostCard(
                 }
             }
 
-            if (otherAttachments.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (attachment in otherAttachments.take(3)) {
-                        val label = MediaUrls.attachmentLabel(attachment.kind)
+            for (attachment in videoAttachments) {
+                val url = resolvedAttachmentUrl(attachment, "video") ?: continue
+                Spacer(Modifier.height(if (compact) 10.dp else 12.dp))
+                VideoEmbed(
+                    postId = post.id,
+                    attachmentKey = attachment.r2Key,
+                    videoUrl = url,
+                )
+            }
+
+            for (attachment in audioAttachments) {
+                val url = resolvedAttachmentUrl(attachment, "audio") ?: continue
+                val title = filenameForKey(attachment.r2Key)
+                    .takeUnless { it == "attachment" }
+                    ?: audioDefaultTitle
+                Spacer(Modifier.height(if (compact) 10.dp else 12.dp))
+                AudioEmbed(
+                    audioUrl = url,
+                    title = title,
+                )
+            }
+
+            if (documentAttachments.isNotEmpty()) {
+                Spacer(Modifier.height(if (compact) 10.dp else 12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (attachment in documentAttachments) {
                         val attachmentClick = onAttachmentClick
-                        if (attachmentClick != null) {
-                            Surface(
-                                onClick = { attachmentClick(attachment) },
-                                shape = FlaxiaPillShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_attach),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        } else {
-                            Surface(
-                                shape = FlaxiaPillShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
+                        DocumentAttachmentCard(
+                            attachment = attachment,
+                            onClick = if (attachmentClick != null) {
+                                { attachmentClick(attachment) }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
             }
@@ -336,12 +441,9 @@ fun PostCard(
                 QuotedPostCard(quoted)
             }
 
-            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -351,6 +453,7 @@ fun PostCard(
                     count = post.replyCount,
                     active = false,
                     onClick = onReplyClick,
+                    modifier = Modifier.weight(1f),
                 )
                 PostAction(
                     iconRes = if (post.isFreshed) R.drawable.ic_favorite_filled else R.drawable.ic_favorite,
@@ -359,6 +462,7 @@ fun PostCard(
                     active = post.isFreshed,
                     onClick = onFreshClick,
                     activeColor = if (isSystemInDarkTheme()) FreshActiveDark else FreshActiveLight,
+                    modifier = Modifier.weight(1f),
                 )
                 PostAction(
                     iconRes = R.drawable.ic_repeat,
@@ -366,6 +470,7 @@ fun PostCard(
                     count = post.reloadCount,
                     active = post.isReloaded,
                     onClick = onReloadClick,
+                    modifier = Modifier.weight(1f),
                 )
                 PostAction(
                     iconRes = if (post.isBookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark,
@@ -373,6 +478,23 @@ fun PostCard(
                     count = post.bookmarkCount,
                     active = post.isBookmarked,
                     onClick = onBookmarkClick,
+                    modifier = Modifier.weight(1f),
+                )
+                PostAction(
+                    iconRes = R.drawable.ic_share,
+                    contentDescription = stringResource(R.string.action_share),
+                    count = null,
+                    active = false,
+                    onClick = { showShareDialog = true },
+                    modifier = Modifier.weight(1f),
+                )
+                PostAction(
+                    iconRes = R.drawable.ic_quote,
+                    contentDescription = stringResource(R.string.action_quote),
+                    count = null,
+                    active = false,
+                    onClick = requestQuote,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -381,6 +503,358 @@ fun PostCard(
         ReportPostDialog(
             postId = post.id,
             onDismiss = { showReportDialog = false },
+        )
+    }
+    if (showShareDialog) {
+        SharePostDialog(
+            post = post,
+            onDismiss = { showShareDialog = false },
+            onQuote = {
+                showShareDialog = false
+                requestQuote()
+            },
+        )
+    }
+    if (showQuoteDialog) {
+        QuotePostDialog(
+            post = post,
+            onDismiss = { showQuoteDialog = false },
+            onPosted = {
+                showQuoteDialog = false
+                Toast.makeText(context, quotePostedMessage, Toast.LENGTH_SHORT).show()
+                onQuotePosted?.invoke()
+            },
+        )
+    }
+    val imageViewerIndex = viewerIndex
+    if (imageViewerIndex != null && viewerUrls.isNotEmpty()) {
+        MediaViewer(
+            images = viewerUrls,
+            initialIndex = imageViewerIndex.coerceIn(0, viewerUrls.lastIndex),
+            onDismiss = { viewerIndex = null },
+        )
+    }
+}
+
+@Composable
+private fun SharePostDialog(
+    post: Post,
+    onDismiss: () -> Unit,
+    onQuote: () -> Unit,
+) {
+    val context = LocalContext.current
+    val shareUrl = remember(post.id) { postUrl(post.id) }
+    val shareText = remember(post.text) { generateShareText(post.text) }
+    val title = stringResource(R.string.share_dialog_title)
+    val shareSheetLabel = stringResource(R.string.share_dialog_share_sheet)
+    val copyLinkLabel = stringResource(R.string.share_dialog_copy_link)
+    val copiedMessage = stringResource(R.string.share_dialog_link_copied)
+    val copyFailedMessage = stringResource(R.string.share_dialog_copy_failed)
+    val shareFailedMessage = stringResource(R.string.share_dialog_share_failed)
+    val quoteLabel = stringResource(R.string.share_dialog_quote)
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val share = {
+        feedback = if (sharePostExternally(context, shareText, shareUrl)) {
+            null
+        } else {
+            shareFailedMessage
+        }
+    }
+    val copy = {
+        val copied = copyToClipboard(context, title, shareUrl)
+        feedback = if (copied) copiedMessage else copyFailedMessage
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = shareText.ifBlank { post.text.trim() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaInputShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Text(
+                        text = shareUrl,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+                Button(
+                    onClick = share,
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_share),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(shareSheetLabel)
+                }
+                OutlinedButton(
+                    onClick = copy,
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp),
+                ) {
+                    Text(copyLinkLabel)
+                }
+                TextButton(
+                    onClick = onQuote,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(quoteLabel)
+                }
+                feedback?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    )
+}
+
+@Composable
+private fun QuotePostDialog(
+    post: Post,
+    onDismiss: () -> Unit,
+    onPosted: () -> Unit,
+) {
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as FlaxiaPulseApp).container
+    }
+    val scope = rememberCoroutineScope()
+    val fallbackError = stringResource(R.string.quote_failed_fallback)
+    var text by remember { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val tooLong = text.length > PostText.MAX_LENGTH
+    val canSubmit = PostText.isValid(text) && !submitting
+    val submit = {
+        if (canSubmit) {
+            submitting = true
+            errorMessage = null
+            scope.launch {
+                try {
+                    container.postRepository.createPost(text.trim(), quotedPostId = post.id)
+                    onPosted()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    errorMessage = e.toUserMessage().ifBlank { fallbackError }
+                } finally {
+                    submitting = false
+                }
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = {
+            if (!submitting) onDismiss()
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.quote_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.quote_dialog_source_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 0.6.sp,
+                )
+                QuotedPostCard(post = post)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { value ->
+                        if (!submitting) {
+                            text = value
+                            errorMessage = null
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 96.dp),
+                    shape = FlaxiaInputShape,
+                    placeholder = { Text(stringResource(R.string.quote_dialog_placeholder)) },
+                    enabled = !submitting,
+                    isError = tooLong,
+                    maxLines = 6,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    CounterText(count = text.length, max = PostText.MAX_LENGTH)
+                }
+                errorMessage?.let { message ->
+                    InlineError(message = message)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = submit,
+                enabled = canSubmit,
+                shape = FlaxiaPillShape,
+            ) {
+                if (submitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.quote_dialog_submitting))
+                } else {
+                    Text(stringResource(R.string.quote_dialog_submit))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !submitting,
+            ) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    )
+}
+
+@Composable
+private fun DocumentAttachmentCard(
+    attachment: Attachment,
+    onClick: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    val kind = remember(attachment) { attachmentKind(attachment) }
+    val url = remember(attachment) { resolvedAttachmentUrl(attachment, kind) }
+    val filename = remember(attachment.r2Key) { filenameForKey(attachment.r2Key) }
+    val fallbackType = stringResource(R.string.attachment_type_unknown)
+    val typeLabel = remember(kind, fallbackType) {
+        MediaUrls.attachmentLabel(kind).takeIf { it.isNotBlank() } ?: fallbackType
+    }
+    val description = stringResource(R.string.content_attachment, filename)
+    val openAction: (() -> Unit)? = when {
+        onClick != null -> onClick
+        url != null -> { { openExternalUrl(context, url) } }
+        else -> null
+    }
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_document),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = filename,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = typeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .semantics { contentDescription = description }
+    if (openAction != null) {
+        Surface(
+            onClick = openAction,
+            modifier = baseModifier,
+            shape = FlaxiaInputShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            content = content,
+        )
+    } else {
+        Surface(
+            modifier = baseModifier,
+            shape = FlaxiaInputShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            content = content,
         )
     }
 }
@@ -611,7 +1085,11 @@ private fun PollCard(
                                     if (showResults) {
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = stringResource(R.string.poll_option_votes, percent, option.votesCount),
+                                            text = stringResource(
+                                                R.string.poll_option_votes,
+                                                percent,
+                                                formatCount(option.votesCount),
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (selected) {
                                                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -670,7 +1148,7 @@ private fun PollCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PollBadgeText(
-                    text = stringResource(R.string.poll_total_votes, totalVotes),
+                    text = stringResource(R.string.poll_total_votes, formatCount(totalVotes)),
                     highlighted = false,
                 )
                 if (poll.expired) {
@@ -759,10 +1237,10 @@ private fun ReactionSection(
             stampsFailed = true
         }
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(8.dp))
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (reaction in reactions) {
             ReactionChip(reaction = reaction, onReactionToggle = onReactionToggle)
@@ -773,17 +1251,14 @@ private fun ReactionSection(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.size(36.dp),
             ) {
-                Row(
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = stringResource(R.string.reaction_picker_title),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -875,7 +1350,9 @@ private fun ReactionChip(
     val reactionDescription = reaction.emoji.ifBlank { defaultReactionDescription }
     val chipContent: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val stampUrl = remember(reaction.stampUrl) {
@@ -887,20 +1364,22 @@ private fun ReactionChip(
                     contentDescription = reactionDescription,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(5.dp)),
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(4.dp)),
                 )
             } else {
                 Text(
                     text = reaction.emoji,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
-                text = reaction.count.toString(),
-                style = MaterialTheme.typography.labelMedium,
+                text = formatCount(reaction.count),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
                 color = contentColor,
+                maxLines = 1,
             )
         }
     }
@@ -923,45 +1402,87 @@ private fun ReactionChip(
 }
 
 @Composable
-private fun AttachmentImages(attachments: List<Attachment>) {
+private fun AttachmentImages(
+    attachments: List<Attachment>,
+    onImageClick: (Int) -> Unit,
+) {
+    if (attachments.isEmpty()) return
     if (attachments.size == 1) {
-        val url = MediaUrls.attachmentUrl(attachments.first()) ?: return
-        AsyncImage(
-            model = url,
-            contentDescription = stringResource(R.string.content_image),
-            contentScale = ContentScale.Crop,
+        val url = MediaUrls.attachmentUrl("image", attachments.first().r2Key) ?: return
+        val description = stringResource(R.string.content_image)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .clip(FlaxiaInputShape)
-                .background(MaterialTheme.colorScheme.surfaceContainer),
-        )
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .clickable(role = Role.Button) { onImageClick(0) }
+                .semantics { contentDescription = description },
+        ) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (rowItems in attachments.chunked(2)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    for (attachment in rowItems) {
-                        val url = MediaUrls.attachmentUrl(attachment)
-                        if (url != null) {
-                            AsyncImage(
-                                model = url,
-                                contentDescription = stringResource(R.string.content_image),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cardWidth = (maxWidth * 0.8f).coerceIn(200.dp, 300.dp)
+            val cardHeight = (cardWidth * 0.72f).coerceIn(150.dp, 216.dp)
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(end = 4.dp),
+            ) {
+                itemsIndexed(
+                    items = attachments,
+                    key = { index, attachment ->
+                        "${attachment.r2Key}#${attachment.position}#$index"
+                    },
+                ) { index, attachment ->
+                    val url = MediaUrls.attachmentUrl("image", attachment.r2Key)
+                        ?: return@itemsIndexed
+                    val description = stringResource(
+                        R.string.content_image_with_position,
+                        index + 1,
+                        attachments.size,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable(role = Role.Button) { onImageClick(index) }
+                            .semantics { contentDescription = description },
+                    ) {
+                        AsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp),
+                            shape = FlaxiaPillShape,
+                            color = Color.Black.copy(alpha = 0.55f),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.counter_format,
+                                    index + 1,
+                                    attachments.size,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
-                        } else {
-                            Spacer(Modifier.weight(1f))
                         }
-                    }
-                    if (rowItems.size == 1) {
-                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -971,13 +1492,16 @@ private fun AttachmentImages(attachments: List<Attachment>) {
 
 @Composable
 private fun QuotedPostCard(post: Post) {
-    val imageUrl = remember(post.attachments, post.gifKey) {
-        post.attachments
-            .filter { it.kind.equals("image", ignoreCase = true) && it.r2Key.isNotBlank() }
+    val imageUrl = remember(post.attachments, post.gifKey, post.thumbnailKey) {
+        val firstImage = post.attachments
+            .filter { attachmentKind(it) == "image" && it.r2Key.isNotBlank() }
             .sortedBy { it.position }
             .firstOrNull()
-            ?.let { MediaUrls.attachmentUrl(it) }
-            ?: post.gifKey?.takeIf { it.isNotBlank() }?.let { MediaUrls.legacyGifUrl(it) }
+            ?.let { MediaUrls.attachmentUrl("image", it.r2Key) }
+        val legacyImage = post.gifKey
+            ?.takeIf { it.isNotBlank() && legacyMediaKind(it) == "image" }
+            ?.let { MediaUrls.legacyGifUrl(it) }
+        firstImage ?: legacyImage ?: post.thumbnailKey?.let { MediaUrls.thumbnailUrl(it) }
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1044,7 +1568,7 @@ private fun QuotedPostCard(post: Post) {
 private fun PostAction(
     iconRes: Int,
     contentDescription: String,
-    count: Int,
+    count: Int?,
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1059,8 +1583,8 @@ private fun PostAction(
         modifier = modifier
             .clip(FlaxiaPillShape)
             .clickable(onClick = onClick, role = Role.Button)
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .padding(horizontal = 8.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 2.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1068,13 +1592,17 @@ private fun PostAction(
             painter = painterResource(iconRes),
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(17.dp),
         )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = count.toString(),
-            style = MaterialTheme.typography.labelMedium,
-            color = tint,
-        )
+        if (count != null) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = formatCount(count),
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

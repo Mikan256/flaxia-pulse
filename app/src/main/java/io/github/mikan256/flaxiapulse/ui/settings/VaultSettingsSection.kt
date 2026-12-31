@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -43,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -237,25 +240,23 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
 
     SettingsSection(
         title = stringResource(R.string.vault_section_title),
+        description = stringResource(R.string.vault_section_description),
         modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-        ) {
-            if (!loggedIn) {
-                Text(
-                    text = stringResource(R.string.vault_login_required),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
+        if (!loggedIn) {
+            SettingsHintRow(
+                text = stringResource(R.string.vault_login_required),
+                icon = Icons.Default.Lock,
+            )
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 when (val state = vaultState) {
                     VaultState.Unknown -> {
                         if (isRefreshing || statusError == null) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 CircularProgressIndicator(
@@ -272,122 +273,160 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
                             }
                         } else {
                             val currentError = statusError
-                            if (currentError != null) {
-                                InlineError(currentError)
-                                Spacer(Modifier.height(10.dp))
-                            }
-                            OutlinedButton(
-                                onClick = { refreshKey++ },
-                                shape = FlaxiaPillShape,
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 16.dp),
                             ) {
-                                Text(stringResource(R.string.action_retry))
+                                if (currentError != null) {
+                                    InlineError(currentError)
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                                OutlinedButton(
+                                    onClick = { refreshKey++ },
+                                    shape = FlaxiaPillShape,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
                             }
                         }
                     }
 
                     VaultState.Disabled -> {
                         VaultPanel(
+                            statusText = stringResource(R.string.vault_status_disabled),
+                            tone = SettingsStatusTone.NEUTRAL,
                             title = stringResource(R.string.vault_disabled_title),
                             description = stringResource(R.string.vault_disabled_desc),
                         )
-                        Spacer(Modifier.height(16.dp))
-                        Button(
-                            onClick = { startProvision(VaultProvisionAction.ENABLE) },
-                            shape = FlaxiaPillShape,
+                        SettingsDivider()
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp),
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
                         ) {
-                            Text(stringResource(R.string.vault_enable_button))
+                            Button(
+                                onClick = { startProvision(VaultProvisionAction.ENABLE) },
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.vault_enable_button))
+                            }
                         }
                     }
 
                     VaultState.Locked -> {
                         VaultPanel(
+                            statusText = stringResource(R.string.vault_status_locked),
+                            tone = SettingsStatusTone.NEUTRAL,
                             title = stringResource(R.string.vault_locked_title),
                             description = stringResource(R.string.vault_locked_desc),
                         )
-                        Spacer(Modifier.height(16.dp))
-                        Button(
-                            onClick = { startUnlock(VaultUnlockMode.PASSWORD) },
-                            shape = FlaxiaPillShape,
+                        SettingsDivider()
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 46.dp),
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
                         ) {
-                            Text(stringResource(R.string.vault_unlock_password))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = { startUnlock(VaultUnlockMode.RECOVERY) },
-                            shape = FlaxiaPillShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 46.dp),
-                        ) {
-                            Text(stringResource(R.string.vault_unlock_recovery))
+                            Button(
+                                onClick = { startUnlock(VaultUnlockMode.PASSWORD) },
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.vault_unlock_password))
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { startUnlock(VaultUnlockMode.RECOVERY) },
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.vault_unlock_recovery))
+                            }
                         }
                     }
 
                     is VaultState.Unlocked -> {
                         VaultPanel(
+                            statusText = stringResource(R.string.vault_status_unlocked),
+                            tone = SettingsStatusTone.POSITIVE,
                             title = stringResource(R.string.vault_unlocked_title),
                             description = stringResource(R.string.vault_unlocked_desc),
                         )
-                        Spacer(Modifier.height(16.dp))
-                        OutlinedButton(
-                            onClick = {
-                                vaultManager.lock()
-                                message = lockedMessage
-                                dialogError = null
-                                unlockMode = null
-                            },
-                            shape = FlaxiaPillShape,
+                        SettingsDivider()
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 46.dp),
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
                         ) {
-                            Text(stringResource(R.string.vault_lock))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = { startProvision(VaultProvisionAction.ROTATE) },
-                            shape = FlaxiaPillShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.vault_rotate_button),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-
-                if (vaultState !is VaultState.Unknown) {
-                    val currentStatusError = statusError
-                    if (currentStatusError != null) {
-                        Spacer(Modifier.height(10.dp))
-                        InlineError(currentStatusError)
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = { refreshKey++ },
-                            shape = FlaxiaPillShape,
-                        ) {
-                            Text(stringResource(R.string.action_retry))
+                            OutlinedButton(
+                                onClick = {
+                                    vaultManager.lock()
+                                    message = lockedMessage
+                                    dialogError = null
+                                    unlockMode = null
+                                },
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.vault_lock))
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { startProvision(VaultProvisionAction.ROTATE) },
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.vault_rotate_button),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }
 
                 val currentMessage = message
                 if (currentMessage != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
+                    SettingsDivider()
+                    SettingsStatusLine(
                         text = currentMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        tone = SettingsStatusTone.POSITIVE,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     )
+                }
+
+                if (vaultState !is VaultState.Unknown) {
+                    val currentStatusError = statusError
+                    if (currentStatusError != null) {
+                        SettingsDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            InlineError(currentStatusError)
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { refreshKey++ },
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -421,21 +460,35 @@ fun VaultSettingsSection(modifier: Modifier = Modifier) {
 
 @Composable
 private fun VaultPanel(
+    statusText: String,
+    tone: SettingsStatusTone,
     title: String,
     description: String,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        SettingsIconBadge(icon = Icons.Default.Lock)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            SettingsStatusPill(text = statusText, tone = tone)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

@@ -14,7 +14,10 @@ import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.data.repository.SearchRepository
+import io.github.mikan256.flaxiapulse.util.CompletionToken
 import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.RecentSearchesStore
+import io.github.mikan256.flaxiapulse.util.activeCompletionToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,7 +30,6 @@ import kotlinx.coroutines.launch
 enum class SearchTab(val apiTab: String) {
     POSTS("posts"),
     USERS("users"),
-    TAGS(""),
     GAMES("games"),
 }
 
@@ -35,6 +37,7 @@ data class SearchUiState(
     val query: String = "",
     val selectedTab: SearchTab = SearchTab.POSTS,
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val error: String? = null,
     val posts: List<Post> = emptyList(),
     val users: List<User> = emptyList(),
@@ -46,8 +49,10 @@ data class SearchUiState(
     val trendingTags: List<TrendingTag> = emptyList(),
     val isLoadingTrending: Boolean = false,
     val trendingError: String? = null,
+    val suggestedUsers: List<User> = emptyList(),
     val suggestedTags: List<SuggestedTag> = emptyList(),
     val isLoadingSuggestions: Boolean = false,
+    val recentSearches: List<String> = emptyList(),
     val message: String? = null,
     val hasSearched: Boolean = false,
 )
@@ -56,6 +61,7 @@ class SearchViewModel(
     private val searchRepository: SearchRepository,
     private val postRepository: PostRepository,
     private val authRepository: AuthRepository,
+    private val recentSearchesStore: RecentSearchesStore? = null,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _ui.asStateFlow()
@@ -65,51 +71,135 @@ class SearchViewModel(
     private val pendingActions: MutableSet<String> = mutableSetOf()
     private var suggestJob: Job? = null
     private var trendingJob: Job? = null
+    private var searchGeneration = 0
+    private var queryCursor = 0
 
-    fun onQueryChange(query: String) {
-        val selectedTab = _ui.value.selectedTab
+    init {
+        _ui.update { it.copy(recentSearches = recentSearchesStore?.load().orEmpty()) }
+        loadTrendingTags()
+    }
+
+    fun onQueryChange(query: String, cursor: Int = query.length) {
+        val token = activeCompletionToken(query, cursor)
+        queryCursor = cursor.coerceIn(0, query.length)
+        suggestJob?.cancel()
         _ui.update { state ->
             if (query.isBlank()) {
                 state.copy(
                     query = query,
                     error = null,
                     isLoading = false,
+                    isRefreshing = false,
                     hasSearched = false,
                     isLoadingMoreTag = false,
+                    tag = null,
+                    tagPosts = emptyList(),
+                    tagNextCursor = null,
+                    posts = emptyList(),
+                    users = emptyList(),
+                    games = emptyList(),
                     suggestedTags = emptyList(),
+                    suggestedUsers = emptyList(),
                     isLoadingSuggestions = false,
                 )
             } else {
-                state.copy(query = query, error = null)
+                state.copy(
+                    query = query,
+                    error = null,
+                    suggestedTags = emptyList(),
+                    suggestedUsers = emptyList(),
+                    isLoadingSuggestions = false,
+                )
             }
         }
-        if (selectedTab == SearchTab.TAGS) {
-            if (query.isBlank()) {
-                suggestJob?.cancel()
+        if (query.isBlank()) {
+            if (_ui.value.selectedTab == SearchTab.POSTS) {
                 loadTrendingTags()
-            } else {
-                scheduleTagSuggestions(query)
+            }
+            return
+        }
+        if (token != null && token.query.isNotBlank()) {
+            scheduleSuggestions(token)
+        }
+    }
+
+    private fun scheduleSuggestions(token: CompletionToken) {
+        val kind = token.kind
+        val querySnapshot = token.query
+        _ui.update {
+            it.copy(
+                isLoadingSuggestions = true,
+                suggestedUsers = emptyList(),
+                suggestedTags = emptyList(),
+            )
+        }
+        suggestJob = viewModelScope.launch {
+            try {
+                delay(SUGGEST_DEBOUNCE_MS)
+                if (kind == '@') {
+                    val users = searchRepository.suggestUsers(querySnapshot, limit = SUGGEST_LIMIT)
+                    _ui.update { current ->
+                        val currentToken = activeCompletionToken(current.query, queryCursor)
+                        if (currentToken?.kind != kind || currentToken.query != querySnapshot) {
+                            current
+                        } else {
+                            current.copy(
+                                suggestedUsers = users,
+                                suggestedTags = emptyList(),
+                                isLoadingSuggestions = false,
+                            )
+                        }
+                    }
+                } else {
+                    val tags = searchRepository.suggestTags(querySnapshot, limit = SUGGEST_LIMIT)
+                    _ui.update { current ->
+                        val currentToken = activeCompletionToken(current.query, queryCursor)
+                        if (currentToken?.kind != kind || currentToken.query != querySnapshot) {
+                            current
+                        } else {
+                            current.copy(
+                                suggestedTags = tags,
+                                suggestedUsers = emptyList(),
+                                isLoadingSuggestions = false,
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _ui.update { current ->
+                    val currentToken = activeCompletionToken(current.query, queryCursor)
+                    if (currentToken?.kind != kind || currentToken.query != querySnapshot) {
+                        current
+                    } else {
+                        current.copy(
+                            suggestedUsers = emptyList(),
+                            suggestedTags = emptyList(),
+                            isLoadingSuggestions = false,
+                        )
+                    }
+                }
             }
         }
     }
 
     fun selectTab(tab: SearchTab) {
-        if (tab != SearchTab.TAGS) {
-            suggestJob?.cancel()
-            _ui.update {
-                it.copy(
-                    selectedTab = tab,
-                    suggestedTags = emptyList(),
-                    isLoadingSuggestions = false,
-                )
-            }
-        } else {
-            _ui.update { it.copy(selectedTab = tab) }
+        suggestJob?.cancel()
+        queryCursor = _ui.value.query.length
+        _ui.update {
+            it.copy(
+                selectedTab = tab,
+                suggestedTags = emptyList(),
+                suggestedUsers = emptyList(),
+                isLoadingSuggestions = false,
+                error = null,
+            )
         }
         val query = _ui.value.query
         if (query.isNotBlank()) {
-            search()
-        } else if (tab == SearchTab.TAGS) {
+            executeSearchQuery(query.trim(), tab, refreshing = false, autoRoute = false)
+        } else if (tab == SearchTab.POSTS) {
             loadTrendingTags()
         }
     }
@@ -118,25 +208,95 @@ class SearchViewModel(
         val normalized = tag.trim().removePrefix("#").trim()
         if (normalized.isEmpty()) return
         suggestJob?.cancel()
+        val newQuery = "#$normalized"
+        queryCursor = newQuery.length
         _ui.update {
             it.copy(
-                query = "#$normalized",
+                query = newQuery,
+                selectedTab = SearchTab.POSTS,
                 error = null,
+                suggestedTags = emptyList(),
+                suggestedUsers = emptyList(),
+                isLoadingSuggestions = false,
+            )
+        }
+        search()
+    }
+
+    fun onHistorySelected(entry: String) {
+        val trimmed = entry.trim()
+        if (trimmed.isEmpty()) return
+        suggestJob?.cancel()
+        queryCursor = trimmed.length
+        val tab = when {
+            trimmed.startsWith("#") -> SearchTab.POSTS
+            trimmed.startsWith("@") -> SearchTab.USERS
+            else -> _ui.value.selectedTab
+        }
+        _ui.update {
+            it.copy(
+                query = trimmed,
+                selectedTab = tab,
+                error = null,
+                suggestedTags = emptyList(),
+                suggestedUsers = emptyList(),
+                isLoadingSuggestions = false,
+            )
+        }
+        search()
+    }
+
+    fun onUserSuggestionSelected(user: User) {
+        val username = user.username.trim()
+        if (username.isEmpty()) return
+        suggestJob?.cancel()
+        queryCursor = username.length
+        _ui.update {
+            it.copy(
+                query = username,
+                selectedTab = SearchTab.USERS,
+                error = null,
+                suggestedUsers = emptyList(),
                 suggestedTags = emptyList(),
                 isLoadingSuggestions = false,
             )
         }
-        if (_ui.value.selectedTab == SearchTab.TAGS) {
-            searchTag(normalized)
+        search()
+    }
+
+    fun removeRecentSearch(query: String) {
+        val target = query.trim()
+        if (target.isEmpty()) return
+        recentSearchesStore?.remove(target)
+        val next = recentSearchesStore?.load()
+            ?: _ui.value.recentSearches.filterNot { it == target }
+        _ui.update { it.copy(recentSearches = next) }
+    }
+
+    fun clearRecentSearches() {
+        recentSearchesStore?.clear()
+        _ui.update { it.copy(recentSearches = emptyList()) }
+    }
+
+    private fun recordSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        val next = if (recentSearchesStore != null) {
+            recentSearchesStore.add(trimmed)
+            recentSearchesStore.load()
         } else {
-            search()
+            RecentSearchesStore.updateHistory(_ui.value.recentSearches, trimmed)
         }
+        _ui.update { it.copy(recentSearches = next) }
     }
 
     fun loadTrendingTags(force: Boolean = false) {
         val state = _ui.value
         if (state.isLoadingTrending) return
-        if (!force && state.trendingTags.isNotEmpty()) return
+        if (!force && state.trendingTags.isNotEmpty()) {
+            if (state.isRefreshing) _ui.update { it.copy(isRefreshing = false) }
+            return
+        }
         trendingJob?.cancel()
         _ui.update { it.copy(isLoadingTrending = true, trendingError = null) }
         trendingJob = viewModelScope.launch {
@@ -147,6 +307,7 @@ class SearchViewModel(
                         trendingTags = tags,
                         isLoadingTrending = false,
                         trendingError = null,
+                        isRefreshing = false,
                     )
                 }
             } catch (e: CancellationException) {
@@ -156,42 +317,8 @@ class SearchViewModel(
                     it.copy(
                         isLoadingTrending = false,
                         trendingError = e.toUserMessage(),
+                        isRefreshing = false,
                     )
-                }
-            }
-        }
-    }
-
-    private fun scheduleTagSuggestions(query: String) {
-        val prefix = query.trim().removePrefix("#").trim()
-        suggestJob?.cancel()
-        if (prefix.isEmpty()) {
-            _ui.update { it.copy(suggestedTags = emptyList(), isLoadingSuggestions = false) }
-            return
-        }
-        _ui.update { it.copy(isLoadingSuggestions = true, suggestedTags = emptyList()) }
-        suggestJob = viewModelScope.launch {
-            try {
-                delay(SUGGEST_DEBOUNCE_MS)
-                val tags = searchRepository.suggestTags(prefix, limit = SUGGEST_LIMIT)
-                _ui.update { current ->
-                    val currentPrefix = current.query.trim().removePrefix("#").trim()
-                    if (current.selectedTab != SearchTab.TAGS || currentPrefix != prefix) {
-                        current
-                    } else {
-                        current.copy(suggestedTags = tags, isLoadingSuggestions = false)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _ui.update { current ->
-                    val currentPrefix = current.query.trim().removePrefix("#").trim()
-                    if (current.selectedTab != SearchTab.TAGS || currentPrefix != prefix) {
-                        current
-                    } else {
-                        current.copy(suggestedTags = emptyList(), isLoadingSuggestions = false)
-                    }
                 }
             }
         }
@@ -200,55 +327,172 @@ class SearchViewModel(
     fun search() {
         val state = _ui.value
         val trimmed = state.query.trim()
-        val tab = state.selectedTab
-        if (tab == SearchTab.TAGS) {
-            suggestJob?.cancel()
-            _ui.update { it.copy(suggestedTags = emptyList(), isLoadingSuggestions = false) }
+        suggestJob?.cancel()
+        _ui.update {
+            it.copy(
+                suggestedTags = emptyList(),
+                suggestedUsers = emptyList(),
+                isLoadingSuggestions = false,
+            )
         }
         if (trimmed.isEmpty()) {
+            searchGeneration++
             _ui.update {
                 it.copy(
                     isLoading = false,
+                    isRefreshing = false,
                     isLoadingMoreTag = false,
                     error = null,
                     hasSearched = false,
+                    tag = null,
+                    tagPosts = emptyList(),
+                    tagNextCursor = null,
+                    posts = emptyList(),
+                    users = emptyList(),
+                    games = emptyList(),
                 )
+            }
+            if (state.selectedTab == SearchTab.POSTS) {
+                loadTrendingTags()
             }
             return
         }
-        if (tab == SearchTab.TAGS) {
-            val tag = trimmed.removePrefix("#").trim()
-            if (tag.isEmpty()) {
+        recordSearch(trimmed)
+        applySearch(trimmed, state.selectedTab, refreshing = false, autoRoute = true)
+    }
+
+    fun refresh() {
+        val state = _ui.value
+        val trimmed = state.query.trim()
+        suggestJob?.cancel()
+        _ui.update {
+            it.copy(
+                suggestedTags = emptyList(),
+                suggestedUsers = emptyList(),
+                isLoadingSuggestions = false,
+            )
+        }
+        if (trimmed.isEmpty()) {
+            if (state.selectedTab == SearchTab.POSTS && !state.isLoadingTrending) {
+                _ui.update { it.copy(isRefreshing = true) }
+                loadTrendingTags(force = true)
+            }
+            return
+        }
+        applySearch(trimmed, state.selectedTab, refreshing = true, autoRoute = false)
+    }
+
+    private fun executeSearchQuery(
+        trimmed: String,
+        tab: SearchTab,
+        refreshing: Boolean,
+        autoRoute: Boolean,
+    ) {
+        _ui.update {
+            it.copy(
+                suggestedTags = emptyList(),
+                suggestedUsers = emptyList(),
+                isLoadingSuggestions = false,
+            )
+        }
+        applySearch(trimmed, tab, refreshing = refreshing, autoRoute = autoRoute)
+    }
+
+    private fun applySearch(
+        trimmed: String,
+        requestedTab: SearchTab,
+        refreshing: Boolean,
+        autoRoute: Boolean,
+    ) {
+        var tab = requestedTab
+        var apiQuery = trimmed
+        if (trimmed.startsWith("@")) {
+            val body = trimmed.removePrefix("@").trim()
+            if (body.isEmpty() && (autoRoute || tab == SearchTab.USERS)) {
+                searchGeneration++
                 _ui.update {
                     it.copy(
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMoreTag = false,
-                        error = "タグ名を入力してください",
-                        hasSearched = false,
+                        error = "ユーザー名を入力してください",
+                        hasSearched = true,
+                        tag = null,
+                        tagPosts = emptyList(),
+                        tagNextCursor = null,
                     )
                 }
                 return
             }
-            searchTag(tag)
-            return
+            if (body.isNotEmpty() && !body.any { it.isWhitespace() }) {
+                if (autoRoute || tab == SearchTab.USERS) {
+                    if (tab != SearchTab.USERS) {
+                        tab = SearchTab.USERS
+                        _ui.update { it.copy(selectedTab = SearchTab.USERS) }
+                    }
+                    apiQuery = body
+                }
+            }
         }
+        if (tab == SearchTab.POSTS && trimmed.startsWith("#")) {
+            val body = trimmed.removePrefix("#").trim()
+            if (body.isEmpty()) {
+                searchGeneration++
+                _ui.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isLoadingMoreTag = false,
+                        error = "タグ名を入力してください",
+                        hasSearched = true,
+                        tag = null,
+                        tagPosts = emptyList(),
+                        tagNextCursor = null,
+                    )
+                }
+                return
+            }
+            if (!body.any { it.isWhitespace() }) {
+                searchTag(tag = body, query = trimmed, refreshing = refreshing)
+                return
+            }
+        }
+        runV2Search(trimmed = trimmed, tab = tab, apiQuery = apiQuery, refreshing = refreshing)
+    }
+
+    private fun runV2Search(
+        trimmed: String,
+        tab: SearchTab,
+        apiQuery: String,
+        refreshing: Boolean,
+    ) {
+        val generation = ++searchGeneration
         _ui.update {
             it.copy(
-                isLoading = true,
+                isLoading = !refreshing,
+                isRefreshing = refreshing,
                 isLoadingMoreTag = false,
                 error = null,
                 hasSearched = true,
+                tag = null,
+                tagPosts = emptyList(),
+                tagNextCursor = null,
             )
         }
         viewModelScope.launch {
             try {
-                val response = searchRepository.search(trimmed, tab.apiTab, PAGE_SIZE)
+                val response = searchRepository.search(apiQuery, tab.apiTab, PAGE_SIZE)
                 _ui.update { current ->
-                    if (current.selectedTab != tab || current.query.trim() != trimmed) {
+                    if (
+                        generation != searchGeneration ||
+                        current.selectedTab != tab ||
+                        current.query.trim() != trimmed
+                    ) {
                         current
                     } else {
                         current.copy(
                             isLoading = false,
+                            isRefreshing = false,
                             error = null,
                             posts = response.posts,
                             users = response.users,
@@ -261,25 +505,31 @@ class SearchViewModel(
             } catch (e: Exception) {
                 val message = e.toUserMessage()
                 _ui.update { current ->
-                    if (current.selectedTab != tab || current.query.trim() != trimmed) {
+                    if (
+                        generation != searchGeneration ||
+                        current.selectedTab != tab ||
+                        current.query.trim() != trimmed
+                    ) {
                         current
                     } else {
-                        current.copy(isLoading = false, error = message)
+                        current.copy(isLoading = false, isRefreshing = false, error = message)
                     }
                 }
             }
         }
     }
 
-    private fun searchTag(tag: String) {
+    private fun searchTag(tag: String, query: String, refreshing: Boolean) {
+        val generation = ++searchGeneration
         _ui.update {
             it.copy(
-                isLoading = true,
+                isLoading = !refreshing,
+                isRefreshing = refreshing,
                 error = null,
                 hasSearched = true,
                 tag = tag,
-                tagPosts = emptyList(),
-                tagNextCursor = null,
+                tagPosts = if (refreshing) it.tagPosts else emptyList(),
+                tagNextCursor = if (refreshing) it.tagNextCursor else null,
                 isLoadingMoreTag = false,
             )
         }
@@ -287,11 +537,17 @@ class SearchViewModel(
             try {
                 val page = searchRepository.getTagPosts(tag, cursor = null, limit = PAGE_SIZE)
                 _ui.update { current ->
-                    if (current.selectedTab != SearchTab.TAGS || current.tag != tag) {
+                    if (
+                        generation != searchGeneration ||
+                        current.selectedTab != SearchTab.POSTS ||
+                        current.tag != tag ||
+                        current.query.trim() != query
+                    ) {
                         current
                     } else {
                         current.copy(
                             isLoading = false,
+                            isRefreshing = false,
                             error = null,
                             tag = page.tag.ifBlank { tag },
                             tagPosts = page.posts.distinctBy { it.id },
@@ -305,10 +561,15 @@ class SearchViewModel(
             } catch (e: Exception) {
                 val message = e.toUserMessage()
                 _ui.update { current ->
-                    if (current.selectedTab != SearchTab.TAGS || current.tag != tag) {
+                    if (
+                        generation != searchGeneration ||
+                        current.selectedTab != SearchTab.POSTS ||
+                        current.tag != tag ||
+                        current.query.trim() != query
+                    ) {
                         current
                     } else {
-                        current.copy(isLoading = false, error = message)
+                        current.copy(isLoading = false, isRefreshing = false, error = message)
                     }
                 }
             }
@@ -317,16 +578,23 @@ class SearchViewModel(
 
     fun loadMoreTagPosts() {
         val state = _ui.value
-        if (state.selectedTab != SearchTab.TAGS) return
+        if (state.selectedTab != SearchTab.POSTS) return
         val tag = state.tag ?: return
         val cursor = state.tagNextCursor ?: return
-        if (state.isLoading || state.isLoadingMoreTag) return
+        val query = state.query.trim()
+        if (state.isLoading || state.isRefreshing || state.isLoadingMoreTag) return
+        val generation = searchGeneration
         _ui.update { it.copy(isLoadingMoreTag = true) }
         viewModelScope.launch {
             try {
                 val page = searchRepository.getTagPosts(tag, cursor = cursor, limit = PAGE_SIZE)
                 _ui.update { current ->
-                    if (current.selectedTab != SearchTab.TAGS || current.tag != tag) {
+                    if (
+                        generation != searchGeneration ||
+                        current.selectedTab != SearchTab.POSTS ||
+                        current.tag != tag ||
+                        current.query.trim() != query
+                    ) {
                         current
                     } else {
                         current.copy(
@@ -341,7 +609,12 @@ class SearchViewModel(
             } catch (e: Exception) {
                 val message = e.toUserMessage()
                 _ui.update { current ->
-                    if (current.selectedTab != SearchTab.TAGS || current.tag != tag) {
+                    if (
+                        generation != searchGeneration ||
+                        current.selectedTab != SearchTab.POSTS ||
+                        current.tag != tag ||
+                        current.query.trim() != query
+                    ) {
                         current
                     } else {
                         current.copy(isLoadingMoreTag = false, message = message)
@@ -551,7 +824,16 @@ class SearchViewModel(
             postRepository: PostRepository,
             authRepository: AuthRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SearchViewModel(searchRepository, postRepository, authRepository) }
+            initializer {
+                val application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                val recentSearchesStore = application?.let { RecentSearchesStore(it) }
+                SearchViewModel(
+                    searchRepository = searchRepository,
+                    postRepository = postRepository,
+                    authRepository = authRepository,
+                    recentSearchesStore = recentSearchesStore,
+                )
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="crowd_section_title">Flaxia Crowd</string>
+    <string name="crowd_section_description">端末の計算資源で Flaxia の分散処理を手伝う任意の機能です</string>
     <string name="crowd_join_title">Flaxia Crowd に参加</string>
     <string name="crowd_join_desc">端末の計算資源で Flaxia の分散処理を手伝います。モデルのダウンロード（数百MB〜1GB以上）・通信・メモリ・バッテリーを消費し、発熱する場合があります。</string>
     <string name="crowd_background_title">バックグラウンドで実行</string>

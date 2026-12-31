@@ -298,12 +298,6 @@ fun TimelineDraftsPanel(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextButton(
-                                onClick = onRefresh,
-                                enabled = !isLoading,
-                            ) {
-                                Text(stringResource(R.string.action_refresh))
-                            }
                             Spacer(Modifier.weight(1f))
                             TextButton(
                                 onClick = { confirmDeleteAll = true },

@@ -20,21 +20,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -43,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -76,6 +75,7 @@ import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveDark
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.TimeFormat
+import io.github.mikan256.flaxiapulse.util.formatCount
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 private const val ARCADE_WEB_BASE_URL = "https://flaxia.app/arcade/"
@@ -120,15 +120,6 @@ fun ArcadeScreen(
                         )
                     }
                 },
-                actions = {
-                    IconButton(onClick = viewModel::refresh) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.arcade_refresh),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
@@ -144,17 +135,27 @@ fun ArcadeScreen(
                 .fillMaxSize(),
         ) {
             when {
-                (uiState.isLoading || uiState.isRefreshing) && uiState.games.isEmpty() -> {
+                uiState.isLoading && uiState.games.isEmpty() -> {
                     LoadingState()
                 }
                 uiState.error != null && uiState.games.isEmpty() -> {
-                    ErrorState(
-                        message = uiState.error.orEmpty(),
-                        onRetry = viewModel::load,
-                    )
+                    ArcadePullRefreshState(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = viewModel::refresh,
+                    ) {
+                        ErrorState(
+                            message = uiState.error.orEmpty(),
+                            onRetry = viewModel::load,
+                        )
+                    }
                 }
                 uiState.games.isEmpty() -> {
-                    EmptyState(stringResource(R.string.arcade_empty))
+                    ArcadePullRefreshState(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = viewModel::refresh,
+                    ) {
+                        EmptyState(stringResource(R.string.arcade_empty))
+                    }
                 }
                 else -> {
                     ArcadeFeed(
@@ -170,7 +171,7 @@ fun ArcadeScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ArcadeFeed(
     viewModel: ArcadeViewModel,
@@ -204,41 +205,39 @@ private fun ArcadeFeed(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (uiState.isRefreshing) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            )
-        }
-
-        VerticalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            beyondViewportPageCount = 1,
-            key = { index ->
-                games.getOrNull(index)?.let { effectiveGameId(it) }.orEmpty().ifBlank { "arcade_page_$index" }
+        PullToRefreshBox(
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = {
+                if (pagerState.currentPage == 0) viewModel.refresh()
             },
-        ) { page ->
-            val game = games.getOrNull(page) ?: return@VerticalPager
-            val effectiveId = effectiveGameId(game)
-            ArcadeGamePage(
-                game = game,
-                showSwipeHint = page == 0 && games.size > 1,
-                onPlay = {
-                    if (effectiveId.isNotBlank()) onOpenGame(effectiveId)
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            VerticalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+                key = { index ->
+                    games.getOrNull(index)?.let { effectiveGameId(it) }.orEmpty().ifBlank { "arcade_page_$index" }
                 },
-                onOpenThread = {
-                    if (effectiveId.isNotBlank()) onOpenThread(effectiveId)
-                },
-                onOpenProfile = {
-                    if (game.username.isNotBlank()) onOpenProfile(game.username)
-                },
-                onToggleFresh = { viewModel.toggleFresh(game) },
-                onToggleBookmark = { viewModel.toggleBookmark(game) },
-            )
+            ) { page ->
+                val game = games.getOrNull(page) ?: return@VerticalPager
+                val effectiveId = effectiveGameId(game)
+                ArcadeGamePage(
+                    game = game,
+                    showSwipeHint = page == 0 && games.size > 1,
+                    onPlay = {
+                        if (effectiveId.isNotBlank()) onOpenGame(effectiveId)
+                    },
+                    onOpenThread = {
+                        if (effectiveId.isNotBlank()) onOpenThread(effectiveId)
+                    },
+                    onOpenProfile = {
+                        if (game.username.isNotBlank()) onOpenProfile(game.username)
+                    },
+                    onToggleFresh = { viewModel.toggleFresh(game) },
+                    onToggleBookmark = { viewModel.toggleBookmark(game) },
+                )
+            }
         }
 
         if (uiState.isLoadingMore) {
@@ -301,9 +300,18 @@ private fun ArcadeGamePage(
     val playLabel = stringResource(R.string.arcade_play)
     val shareLabel = stringResource(R.string.arcade_share)
     val shareFailedMessage = stringResource(R.string.arcade_share_open_failed)
-    val freshContentDescription = stringResource(R.string.arcade_content_fresh)
-    val bookmarkContentDescription = stringResource(R.string.arcade_content_bookmark)
-    val commentsContentDescription = stringResource(R.string.arcade_comments)
+    val freshContentDescription = stringResource(
+        R.string.arcade_content_fresh,
+        formatCount(game.freshCount),
+    )
+    val bookmarkContentDescription = stringResource(
+        R.string.arcade_content_bookmark,
+        formatCount(game.bookmarkCount),
+    )
+    val commentsContentDescription = stringResource(
+        R.string.arcade_content_comments,
+        formatCount(game.replyCount),
+    )
     val swipeHint = stringResource(R.string.arcade_swipe_hint)
     val gameTitleFallback = stringResource(R.string.arcade_game_title)
     val backgroundInteraction = remember { MutableInteractionSource() }
@@ -379,7 +387,7 @@ private fun ArcadeGamePage(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ArcadeActionButton(
-                label = game.freshCount.toString(),
+                label = formatCount(game.freshCount),
                 onClick = onToggleFresh,
                 enabled = canOpen,
                 icon = {
@@ -394,7 +402,7 @@ private fun ArcadeGamePage(
                 },
             )
             ArcadeActionButton(
-                label = game.replyCount.toString(),
+                label = formatCount(game.replyCount),
                 onClick = onOpenThread,
                 enabled = canOpen,
                 icon = {
@@ -407,7 +415,7 @@ private fun ArcadeGamePage(
                 },
             )
             ArcadeActionButton(
-                label = game.bookmarkCount.toString(),
+                label = formatCount(game.bookmarkCount),
                 onClick = onToggleBookmark,
                 enabled = canOpen,
                 icon = {
@@ -432,7 +440,7 @@ private fun ArcadeGamePage(
                 icon = {
                     Icon(
                         imageVector = Icons.Default.Share,
-                        contentDescription = shareLabel,
+                        contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(22.dp),
                     )
@@ -614,6 +622,28 @@ private fun ArcadeActionButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArcadePullRefreshState(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item(key = "arcade_state") {
+                Box(modifier = Modifier.fillParentMaxSize()) {
+                    content()
+                }
+            }
+        }
     }
 }
 

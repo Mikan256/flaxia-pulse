@@ -20,6 +20,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class ProfileFollowListKind {
+    FOLLOWING,
+    FOLLOWERS,
+}
+
 data class ProfileUiState(
     val isLoading: Boolean = true,
     val user: User? = null,
@@ -36,6 +41,17 @@ data class ProfileUiState(
     val isLoggedIn: Boolean = false,
     val currentUsername: String? = null,
     val message: String? = null,
+    val isRefreshing: Boolean = false,
+    val followListKind: ProfileFollowListKind? = null,
+    val followListUsers: List<User> = emptyList(),
+    val followListLoading: Boolean = false,
+    val followListError: String? = null,
+    val followListLoadingMore: Boolean = false,
+    val followListLoadMoreError: String? = null,
+    val followListHasMore: Boolean = false,
+    val followListCursor: String? = null,
+    val followListPendingUsernames: Set<String> = emptySet(),
+    val followListActionError: String? = null,
 )
 
 class ProfileViewModel(
@@ -48,6 +64,7 @@ class ProfileViewModel(
     val uiState: StateFlow<ProfileUiState> = _ui.asStateFlow()
 
     private val pendingActions: MutableSet<String> = mutableSetOf()
+    private var followListGeneration: Int = 0
 
     init {
         viewModelScope.launch {
@@ -68,11 +85,36 @@ class ProfileViewModel(
         if (_ui.value.isLoading && _ui.value.user != null) return
         _ui.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
+            val user = try {
+                userRepository.getUser(username).user
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(isLoading = false, isRefreshing = false, error = e.toUserMessage()) }
+                return@launch
+            }
+            _ui.update {
+                it.copy(
+                    isLoading = false,
+                    user = user,
+                    isFollowing = user.isFollowing == true,
+                    error = null,
+                )
+            }
+            loadPosts(reset = true)
+        }
+    }
+
+    fun refresh() {
+        val state = _ui.value
+        if (state.isRefreshing || state.isLoadingMore) return
+        if (state.isLoading && state.user == null) return
+        _ui.update { it.copy(isRefreshing = true, error = null) }
+        viewModelScope.launch {
             try {
                 val user = userRepository.getUser(username).user
                 _ui.update {
                     it.copy(
-                        isLoading = false,
                         user = user,
                         isFollowing = user.isFollowing == true,
                         error = null,
@@ -81,10 +123,10 @@ class ProfileViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _ui.update { it.copy(isLoading = false, error = e.toUserMessage()) }
+                _ui.update { it.copy(isRefreshing = false, message = e.toUserMessage()) }
                 return@launch
             }
-            loadPosts(reset = true)
+            loadPosts(reset = true, clearRefreshing = true)
         }
     }
 
@@ -101,7 +143,7 @@ class ProfileViewModel(
         }
     }
 
-    private fun loadPosts(reset: Boolean) {
+    private fun loadPosts(reset: Boolean, clearRefreshing: Boolean = false) {
         if (reset) {
             _ui.update { it.copy(isPostsLoading = true, postsError = null) }
         } else {
@@ -125,6 +167,7 @@ class ProfileViewModel(
                         endReached = cursor == null,
                         isPostsLoading = false,
                         isLoadingMore = false,
+                        isRefreshing = if (clearRefreshing) false else state.isRefreshing,
                         postsError = null,
                         loadMoreError = null,
                     )
@@ -135,9 +178,18 @@ class ProfileViewModel(
                 val message = e.toUserMessage()
                 _ui.update { state ->
                     if (reset && state.posts.isEmpty()) {
-                        state.copy(isPostsLoading = false, postsError = message)
+                        state.copy(
+                            isPostsLoading = false,
+                            isRefreshing = if (clearRefreshing) false else state.isRefreshing,
+                            postsError = message,
+                        )
                     } else {
-                        state.copy(isPostsLoading = false, isLoadingMore = false, loadMoreError = message)
+                        state.copy(
+                            isPostsLoading = false,
+                            isLoadingMore = false,
+                            isRefreshing = if (clearRefreshing) false else state.isRefreshing,
+                            loadMoreError = message,
+                        )
                     }
                 }
             }
@@ -146,7 +198,7 @@ class ProfileViewModel(
 
     fun loadMore() {
         val state = _ui.value
-        if (state.isLoading || state.isPostsLoading || state.isLoadingMore || state.endReached) return
+        if (state.isLoading || state.isPostsLoading || state.isLoadingMore || state.isRefreshing || state.endReached) return
         if (state.nextCursor == null || state.posts.isEmpty()) return
         _ui.update { it.copy(isLoadingMore = true, loadMoreError = null) }
         loadPosts(reset = false)
@@ -192,6 +244,220 @@ class ProfileViewModel(
                 throw e
             } catch (e: Exception) {
                 _ui.update { it.copy(followSubmitting = false, message = e.toUserMessage()) }
+            }
+        }
+    }
+
+    fun openFollowList(kind: ProfileFollowListKind) {
+        startFollowList(kind)
+    }
+
+    fun refreshFollowList() {
+        val kind = _ui.value.followListKind ?: return
+        startFollowList(kind)
+    }
+
+    fun closeFollowList() {
+        followListGeneration++
+        _ui.update {
+            it.copy(
+                followListKind = null,
+                followListUsers = emptyList(),
+                followListLoading = false,
+                followListError = null,
+                followListLoadingMore = false,
+                followListLoadMoreError = null,
+                followListHasMore = false,
+                followListCursor = null,
+                followListPendingUsernames = emptySet(),
+                followListActionError = null,
+            )
+        }
+    }
+
+    private fun startFollowList(kind: ProfileFollowListKind) {
+        val targetUsername = _ui.value.user?.username?.takeIf { it.isNotBlank() } ?: username
+        if (targetUsername.isBlank()) return
+        followListGeneration++
+        val generation = followListGeneration
+        _ui.update {
+            it.copy(
+                followListKind = kind,
+                followListUsers = emptyList(),
+                followListLoading = true,
+                followListError = null,
+                followListLoadingMore = false,
+                followListLoadMoreError = null,
+                followListHasMore = false,
+                followListCursor = null,
+                followListPendingUsernames = emptySet(),
+                followListActionError = null,
+            )
+        }
+        viewModelScope.launch {
+            fetchFollowListPage(
+                targetUsername = targetUsername,
+                kind = kind,
+                cursor = null,
+                reset = true,
+                generation = generation,
+            )
+        }
+    }
+
+    private suspend fun fetchFollowListPage(
+        targetUsername: String,
+        kind: ProfileFollowListKind,
+        cursor: String?,
+        reset: Boolean,
+        generation: Int,
+    ) {
+        try {
+            val page = if (kind == ProfileFollowListKind.FOLLOWING) {
+                userRepository.getFollowing(targetUsername, cursor = cursor, limit = FOLLOW_LIST_PAGE_SIZE)
+            } else {
+                userRepository.getFollowers(targetUsername, cursor = cursor, limit = FOLLOW_LIST_PAGE_SIZE)
+            }
+            if (followListGeneration != generation || _ui.value.followListKind != kind) return
+            _ui.update { state ->
+                val merged = if (reset) {
+                    page.users.distinctBy { it.id.ifBlank { it.username } }
+                } else {
+                    (state.followListUsers + page.users).distinctBy { it.id.ifBlank { it.username } }
+                }
+                val nextCursor = page.nextCursor?.takeIf { it.isNotBlank() }
+                state.copy(
+                    followListUsers = merged,
+                    followListCursor = nextCursor,
+                    followListHasMore = page.hasMore && nextCursor != null,
+                    followListLoading = false,
+                    followListLoadingMore = false,
+                    followListError = null,
+                    followListLoadMoreError = null,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (followListGeneration != generation || _ui.value.followListKind != kind) return
+            val message = e.toUserMessage()
+            _ui.update { state ->
+                if (reset) {
+                    state.copy(
+                        followListLoading = false,
+                        followListError = message,
+                    )
+                } else {
+                    state.copy(
+                        followListLoadingMore = false,
+                        followListLoadMoreError = message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreFollowList() {
+        val state = _ui.value
+        val kind = state.followListKind ?: return
+        if (state.followListLoading || state.followListLoadingMore || !state.followListHasMore) return
+        val cursor = state.followListCursor?.takeIf { it.isNotBlank() } ?: return
+        val targetUsername = state.user?.username?.takeIf { it.isNotBlank() } ?: username
+        if (targetUsername.isBlank()) return
+        val generation = followListGeneration
+        _ui.update { it.copy(followListLoadingMore = true, followListLoadMoreError = null) }
+        viewModelScope.launch {
+            fetchFollowListPage(
+                targetUsername = targetUsername,
+                kind = kind,
+                cursor = cursor,
+                reset = false,
+                generation = generation,
+            )
+        }
+    }
+
+    fun toggleFollowInList(targetUsername: String) {
+        if (targetUsername.isBlank()) return
+        val state = _ui.value
+        if (state.currentUsername?.equals(targetUsername, ignoreCase = true) == true) return
+        if (!state.isLoggedIn) {
+            val loginMessage = "フォローするにはログインが必要です"
+            _ui.update { it.copy(message = loginMessage, followListActionError = loginMessage) }
+            return
+        }
+        if (state.followListPendingUsernames.contains(targetUsername)) return
+        val item = state.followListUsers.firstOrNull { it.username.equals(targetUsername, ignoreCase = true) }
+            ?: return
+        val currentlyFollowing = item.isFollowing == true
+        val generation = followListGeneration
+        _ui.update {
+            it.copy(
+                followListPendingUsernames = it.followListPendingUsernames + targetUsername,
+                followListActionError = null,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val response = if (currentlyFollowing) {
+                    userRepository.unfollow(targetUsername)
+                } else {
+                    userRepository.follow(targetUsername)
+                }
+                _ui.update { current ->
+                    if (followListGeneration != generation) {
+                        current
+                    } else {
+                        val viewingSelf = current.user != null &&
+                            current.currentUsername?.equals(current.user.username, ignoreCase = true) == true
+                        val updatedUser = when {
+                            current.user == null -> null
+                            current.user.username.equals(targetUsername, ignoreCase = true) -> current.user.copy(
+                                isFollowing = response.following,
+                                followersCount = response.followersCount,
+                            )
+                            viewingSelf && response.following != currentlyFollowing -> current.user.copy(
+                                followingCount = (current.user.followingCount + if (response.following) 1 else -1)
+                                    .coerceAtLeast(0),
+                            )
+                            else -> current.user
+                        }
+                        val targetIsProfile = updatedUser != null &&
+                            updatedUser.username.equals(targetUsername, ignoreCase = true)
+                        current.copy(
+                            followListUsers = current.followListUsers.map { user ->
+                                if (user.username.equals(targetUsername, ignoreCase = true)) {
+                                    user.copy(
+                                        isFollowing = response.following,
+                                        followersCount = response.followersCount,
+                                    )
+                                } else {
+                                    user
+                                }
+                            },
+                            followListPendingUsernames = current.followListPendingUsernames - targetUsername,
+                            followListActionError = null,
+                            user = updatedUser,
+                            isFollowing = if (targetIsProfile) response.following else current.isFollowing,
+                            message = if (response.following) "フォローしました" else "フォローを解除しました",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errorMessage = e.toUserMessage()
+                _ui.update { current ->
+                    if (followListGeneration != generation) {
+                        current
+                    } else {
+                        current.copy(
+                            followListPendingUsernames = current.followListPendingUsernames - targetUsername,
+                            followListActionError = errorMessage,
+                            message = errorMessage,
+                        )
+                    }
+                }
             }
         }
     }
@@ -362,6 +628,7 @@ class ProfileViewModel(
 
     companion object {
         private const val PAGE_SIZE = 20
+        private const val FOLLOW_LIST_PAGE_SIZE = 20
 
         fun factory(
             userRepository: UserRepository,

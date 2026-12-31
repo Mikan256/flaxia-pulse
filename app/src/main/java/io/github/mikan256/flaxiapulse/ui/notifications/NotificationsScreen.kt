@@ -57,6 +57,7 @@ import io.github.mikan256.flaxiapulse.ui.components.LoginPrompt
 import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.components.parseNameColor
 import io.github.mikan256.flaxiapulse.util.TimeFormat
+import io.github.mikan256.flaxiapulse.util.formatCount
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,7 +94,7 @@ fun NotificationsScreen(
                 title = {
                     Text(
                         text = if (uiState.unreadCount > 0) {
-                            stringResource(R.string.unread_count_title, uiState.unreadCount)
+                            stringResource(R.string.unread_count_title, formatCount(uiState.unreadCount))
                         } else {
                             stringResource(R.string.notifications_title)
                         },
@@ -129,31 +130,41 @@ fun NotificationsScreen(
                     message = stringResource(R.string.notifications_login_required),
                     onLogin = onOpenAccount,
                 )
-                uiState.isLoading && uiState.notifications.isEmpty() -> LoadingState()
-                uiState.error != null && uiState.notifications.isEmpty() -> ErrorState(
-                    message = uiState.error.orEmpty(),
-                    onRetry = viewModel::refresh,
-                )
                 else -> PullToRefreshBox(
                     isRefreshing = uiState.isRefreshing,
                     onRefresh = viewModel::refresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        if (uiState.notifications.isEmpty()) {
-                            item(key = "empty") {
+                    when {
+                        uiState.isLoading && uiState.notifications.isEmpty() -> LoadingState()
+                        uiState.error != null && uiState.notifications.isEmpty() -> LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            item(key = "notifications_error") {
                                 Box(modifier = Modifier.fillParentMaxSize()) {
-                                    EmptyState(stringResource(R.string.notifications_empty))
+                                    ErrorState(
+                                        message = uiState.error.orEmpty(),
+                                        onRetry = viewModel::refresh,
+                                    )
                                 }
                             }
                         }
-                        items(uiState.notifications, key = { it.id }) { notification ->
-                            Column {
-                                NotificationRow(
-                                    notification = notification,
-                                    onClick = { postId -> onOpenThread(postId) },
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            if (uiState.notifications.isEmpty()) {
+                                item(key = "empty") {
+                                    Box(modifier = Modifier.fillParentMaxSize()) {
+                                        EmptyState(stringResource(R.string.notifications_empty))
+                                    }
+                                }
+                            }
+                            items(uiState.notifications, key = { it.id }) { notification ->
+                                Column {
+                                    NotificationRow(
+                                        notification = notification,
+                                        onClick = { postId -> onOpenThread(postId) },
+                                    )
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                }
                             }
                         }
                     }
@@ -197,7 +208,7 @@ private fun NotificationRow(
         ?: primary?.username?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.notification_actor_unknown)
     val extraCountText = if (extraCount > 0) {
-        stringResource(R.string.notification_extra_count_format, extraCount)
+        stringResource(R.string.notification_extra_count_format, formatCount(extraCount))
     } else {
         null
     }

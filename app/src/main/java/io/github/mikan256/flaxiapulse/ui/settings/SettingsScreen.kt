@@ -10,14 +10,13 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,15 +26,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -45,7 +53,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,16 +67,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -226,11 +230,14 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             item(key = "account") {
-                SettingsSection(title = stringResource(R.string.settings_section_account)) {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_account),
+                    description = stringResource(R.string.settings_section_account_desc),
+                ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         when (val state = authState) {
                             AuthState.Loading -> AccountLoadingRow()
@@ -249,17 +256,21 @@ fun SettingsScreen(
                                 onLogout = viewModel::logout,
                             )
                         }
-                        GroupDivider()
+                        SettingsDivider()
                         SettingsActionRow(
                             title = stringResource(R.string.settings_billing_plan_title),
                             subtitle = stringResource(R.string.settings_billing_plan_subtitle),
+                            leadingIcon = Icons.Default.ShoppingCart,
                             onClick = { openExternalUrl(BILLING_SETTINGS_URL) },
                         )
                     }
                 }
             }
             item(key = "appearance") {
-                SettingsSection(title = stringResource(R.string.settings_section_appearance)) {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_appearance),
+                    description = stringResource(R.string.settings_section_appearance_desc),
+                ) {
                     ThemePanel(
                         themeMode = themeMode,
                         onSelect = viewModel::setThemeMode,
@@ -267,7 +278,10 @@ fun SettingsScreen(
                 }
             }
             item(key = "notifications") {
-                SettingsSection(title = stringResource(R.string.settings_section_notifications)) {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_notifications),
+                    description = stringResource(R.string.settings_section_notifications_desc),
+                ) {
                     BackgroundNotificationsPanel(
                         enabled = backgroundEnabled,
                         permissionGranted = notificationPermissionGranted,
@@ -275,6 +289,9 @@ fun SettingsScreen(
                         onToggle = onToggleBackgroundNotifications,
                     )
                 }
+            }
+            item(key = "vault") {
+                VaultSettingsSection()
             }
             item(key = "stamps") {
                 StampSettingsSection()
@@ -285,21 +302,25 @@ fun SettingsScreen(
                     cookieStore = cookieStore,
                 )
             }
-            item(key = "vault") {
-                VaultSettingsSection()
-            }
             item(key = "support") {
-                SettingsSection(title = stringResource(R.string.settings_section_support)) {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_support),
+                    description = stringResource(R.string.settings_section_support_desc),
+                ) {
                     SettingsActionRow(
                         title = stringResource(R.string.settings_action_bug_report),
                         subtitle = stringResource(R.string.settings_action_bug_report_subtitle),
+                        leadingIcon = Icons.AutoMirrored.Filled.Send,
                         enabled = authState is AuthState.LoggedIn,
                         onClick = { showBugReport = true },
                     )
                 }
             }
             item(key = "app_info") {
-                SettingsSection(title = stringResource(R.string.settings_section_app_info)) {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_app_info),
+                    description = stringResource(R.string.settings_section_app_info_desc),
+                ) {
                     AppInfoPanel(onOpenUrl = openExternalUrl)
                 }
             }
@@ -312,116 +333,8 @@ fun SettingsScreen(
 }
 
 @Composable
-internal fun SettingsSection(
-    title: String,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.9.sp,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun GroupDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
-}
-
-@Composable
-private fun SettingsActionRow(
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    enabled: Boolean = true,
-    destructive: Boolean = false,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    val contentColor = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        destructive -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .clickable(enabled = enabled, onClick = onClick, role = Role.Button)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = contentColor,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        if (trailing != null) {
-            trailing()
-        } else {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = if (enabled) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    contentColor
-                },
-            )
-        }
-    }
-}
-
-@Composable
 private fun AccountLoadingRow() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(20.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = stringResource(R.string.account_checking),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    SettingsLoadingRow(text = stringResource(R.string.account_checking))
 }
 
 @Composable
@@ -433,15 +346,27 @@ private fun LoggedOutPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        MaterialTheme.colorScheme.surface,
+                    ),
+                ),
+            )
             .padding(horizontal = 20.dp, vertical = 20.dp),
     ) {
-        Text(
-            text = stringResource(R.string.account_login_heading),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SettingsIconBadge(icon = Icons.Default.AccountCircle)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.account_login_heading),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.account_login_description),
             style = MaterialTheme.typography.bodySmall,
@@ -451,7 +376,7 @@ private fun LoggedOutPanel(
             Spacer(Modifier.height(12.dp))
             InlineError(error)
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
         Button(
             onClick = onLogin,
             modifier = Modifier
@@ -471,7 +396,7 @@ private fun LoggedOutPanel(
         ) {
             Text(stringResource(R.string.action_register))
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             text = stringResource(R.string.account_login_hint),
             style = MaterialTheme.typography.labelSmall,
@@ -540,14 +465,22 @@ private fun LoggedInPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                            MaterialTheme.colorScheme.surface,
+                        ),
+                    ),
+                )
+                .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             UserAvatar(
                 avatarKey = user.avatarKey,
                 username = user.username,
                 displayName = user.displayName,
-                size = 56.dp,
+                size = 60.dp,
             )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -561,7 +494,7 @@ private fun LoggedInPanel(
                     nameStyle = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = "@${user.username}",
                     style = MaterialTheme.typography.bodySmall,
@@ -571,34 +504,39 @@ private fun LoggedInPanel(
                 )
             }
         }
-        GroupDivider()
+        SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.action_view_profile),
+            leadingIcon = Icons.Default.Person,
             onClick = onOpenProfile,
             enabled = user.username.isNotBlank() && !isLoggingOut,
         )
-        GroupDivider()
+        SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.account_action_edit_profile),
+            leadingIcon = Icons.Default.Edit,
             onClick = onOpenProfileEdit,
             enabled = !isLoggingOut,
         )
-        GroupDivider()
+        SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.account_action_saved_list),
+            leadingIcon = Icons.Default.Favorite,
             onClick = onOpenSaved,
             enabled = !isLoggingOut,
         )
-        GroupDivider()
+        SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.settings_scheduled_title),
             subtitle = stringResource(R.string.settings_scheduled_desc),
+            leadingIcon = Icons.Default.DateRange,
             onClick = onOpenScheduled,
             enabled = !isLoggingOut,
         )
-        GroupDivider()
+        SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.action_logout),
+            leadingIcon = Icons.AutoMirrored.Filled.ExitToApp,
             onClick = { showLogoutConfirm = true },
             enabled = !isLoggingOut,
             destructive = true,
@@ -631,17 +569,24 @@ private fun ThemePanel(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
-        Text(
-            text = stringResource(R.string.settings_theme_title),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = stringResource(R.string.settings_theme_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SettingsIconBadge(icon = Icons.Default.Settings)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_theme_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.settings_theme_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Spacer(Modifier.height(14.dp))
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             options.forEachIndexed { index, (mode, labelRes) ->
@@ -650,6 +595,7 @@ private fun ThemePanel(
                     onClick = { onSelect(mode) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                     colors = colors,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     label = {
                         Text(
                             text = stringResource(labelRes),
@@ -669,25 +615,13 @@ private fun BackgroundNotificationsPanel(
     loggedIn: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
-    val title = stringResource(R.string.bg_notifications_title)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.bg_notifications_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    SettingsToggleRow(
+        title = stringResource(R.string.bg_notifications_title),
+        subtitle = stringResource(R.string.bg_notifications_desc),
+        checked = enabled,
+        onCheckedChange = onToggle,
+        leadingIcon = Icons.Default.Notifications,
+        supportingContent = {
             if (!loggedIn) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -696,71 +630,75 @@ private fun BackgroundNotificationsPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (!permissionGranted) {
-                Spacer(Modifier.height(4.dp))
-                Text(
+                Spacer(Modifier.height(6.dp))
+                SettingsStatusLine(
                     text = stringResource(R.string.bg_notifications_permission_required),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
+                    tone = SettingsStatusTone.NEGATIVE,
                 )
             }
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = enabled,
-            onCheckedChange = onToggle,
-            modifier = Modifier.semantics { contentDescription = title },
-        )
-    }
+        },
+    )
 }
 
 @Composable
 private fun AppInfoPanel(onOpenUrl: (String) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = FlaxiaPillShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingsIconBadge(icon = Icons.Default.Info)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = stringResource(R.string.settings_version_format, BuildConfig.VERSION_NAME),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = FlaxiaPillShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_version_format, BuildConfig.VERSION_NAME),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.account_disclaimer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_license_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.account_disclaimer),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.settings_license_label),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-        GroupDivider()
+        SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.settings_action_open_flaxia),
             subtitle = "https://flaxia.app/",
+            leadingIcon = Icons.Default.Home,
             onClick = { onOpenUrl("https://flaxia.app/") },
         )
-        GroupDivider()
+        SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.settings_action_open_github),
             subtitle = "https://github.com/Mikan256/flaxia-pulse",
+            leadingIcon = Icons.AutoMirrored.Filled.List,
             onClick = { onOpenUrl("https://github.com/Mikan256/flaxia-pulse") },
         )
     }

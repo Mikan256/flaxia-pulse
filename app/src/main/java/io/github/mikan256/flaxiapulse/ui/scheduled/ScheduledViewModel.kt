@@ -146,10 +146,11 @@ class ScheduledViewModel(
         val username = activeUsername() ?: return
         val generation = fetchGeneration
         val hasPosts = state.posts.isNotEmpty()
+        val showRefresh = state.loaded || hasPosts
         _ui.update {
             it.copy(
-                isLoading = !hasPosts,
-                isRefreshing = hasPosts,
+                isLoading = !showRefresh,
+                isRefreshing = showRefresh,
                 error = null,
             )
         }

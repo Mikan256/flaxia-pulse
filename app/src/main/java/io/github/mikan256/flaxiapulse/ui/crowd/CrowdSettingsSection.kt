@@ -18,12 +18,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -32,6 +34,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,7 +44,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,8 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -73,7 +75,12 @@ import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.auth.CookieStore
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsDivider
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsIconBadge
 import io.github.mikan256.flaxiapulse.ui.settings.SettingsSection
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsStatusLine
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsStatusTone
+import io.github.mikan256.flaxiapulse.ui.settings.SettingsToggleRow
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
@@ -150,80 +157,83 @@ fun CrowdSettingsSection(
     }
 
     Box(modifier = modifier.fillMaxWidth()) {
-        SettingsSection(title = stringResource(R.string.crowd_section_title)) {
+        SettingsSection(
+            title = stringResource(R.string.crowd_section_title),
+            description = stringResource(R.string.crowd_section_description),
+        ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
-                    Text(
-                        text = stringResource(R.string.crowd_join_title),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.size(4.dp))
-                    Text(
-                        text = stringResource(R.string.crowd_join_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.size(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsIconBadge(icon = Icons.Default.Share)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = backgroundTitle,
+                            text = stringResource(R.string.crowd_join_title),
                             style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = backgroundEnabled,
-                            onCheckedChange = onToggle,
-                            enabled = isLoggedIn,
-                            modifier = Modifier.semantics {
-                                contentDescription = backgroundTitle
-                            },
-                        )
-                    }
-                    if (!isLoggedIn) {
-                        Spacer(Modifier.size(8.dp))
+                        Spacer(Modifier.size(4.dp))
                         Text(
-                            text = stringResource(R.string.crowd_login_required),
+                            text = stringResource(R.string.crowd_join_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (backgroundEnabled) {
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = stringResource(R.string.crowd_status_running),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else if (consentConfirmed) {
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = stringResource(R.string.crowd_review_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(
-                            onClick = {
-                                pendingEnable = false
-                                showConsentSheet = true
-                            },
-                        ) {
-                            Text(stringResource(R.string.crowd_review_settings))
-                        }
-                    }
-                    message?.let { text ->
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+                SettingsDivider()
+                SettingsToggleRow(
+                    title = backgroundTitle,
+                    checked = backgroundEnabled,
+                    onCheckedChange = onToggle,
+                    enabled = isLoggedIn,
+                    leadingIcon = Icons.Default.PlayArrow,
+                    supportingContent = {
+                        if (!isLoggedIn) {
+                            Spacer(Modifier.size(4.dp))
+                            Text(
+                                text = stringResource(R.string.crowd_login_required),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else if (backgroundEnabled) {
+                            Spacer(Modifier.size(6.dp))
+                            SettingsStatusLine(
+                                text = stringResource(R.string.crowd_status_running),
+                                tone = SettingsStatusTone.POSITIVE,
+                            )
+                        } else if (consentConfirmed) {
+                            Spacer(Modifier.size(4.dp))
+                            Text(
+                                text = stringResource(R.string.crowd_review_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = {
+                                    pendingEnable = false
+                                    showConsentSheet = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.crowd_review_settings))
+                            }
+                        }
+                        message?.let { text ->
+                            Spacer(Modifier.size(4.dp))
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
             }
         }
 

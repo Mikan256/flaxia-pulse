@@ -2,8 +2,9 @@ package io.github.mikan256.flaxiapulse.ui.profile
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,10 +36,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -48,9 +53,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -62,6 +72,7 @@ import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.ui.components.CounterText
 import io.github.mikan256.flaxiapulse.ui.components.EndOfListText
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaCardShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
@@ -72,6 +83,7 @@ import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.components.UserIdentityRow
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.formatCount
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +92,7 @@ fun ProfileScreen(
     onBack: () -> Unit,
     onOpenThread: (String) -> Unit,
     onOpenGame: (String) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -131,15 +144,49 @@ fun ProfileScreen(
                     message = uiState.error.orEmpty(),
                     onRetry = viewModel::load,
                 )
-                user != null -> ProfileContent(
-                    user = user,
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    onOpenThread = onOpenThread,
-                    onOpenGame = onOpenGame,
-                )
+                user != null -> PullToRefreshBox(
+                    isRefreshing = uiState.isRefreshing,
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    ProfileContent(
+                        user = user,
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        onOpenThread = onOpenThread,
+                        onOpenGame = onOpenGame,
+                        onOpenProfile = onOpenProfile,
+                    )
+                }
             }
         }
+    }
+
+    val followListKind = uiState.followListKind
+    if (followListKind != null) {
+        ProfileFollowListSheet(
+            kind = followListKind,
+            users = uiState.followListUsers,
+            isLoading = uiState.followListLoading,
+            error = uiState.followListError,
+            actionError = uiState.followListActionError,
+            hasMore = uiState.followListHasMore,
+            isLoadingMore = uiState.followListLoadingMore,
+            loadMoreError = uiState.followListLoadMoreError,
+            pendingUsernames = uiState.followListPendingUsernames,
+            currentUsername = uiState.currentUsername,
+            onSelectKind = viewModel::openFollowList,
+            onRetry = viewModel::refreshFollowList,
+            onLoadMore = viewModel::loadMoreFollowList,
+            onToggleFollow = viewModel::toggleFollowInList,
+            onDismiss = viewModel::closeFollowList,
+            onOpenProfile = { targetUsername ->
+                viewModel.closeFollowList()
+                if (!targetUsername.equals(user?.username, ignoreCase = true)) {
+                    onOpenProfile(targetUsername)
+                }
+            },
+        )
     }
 }
 
@@ -150,11 +197,9 @@ private fun ProfileContent(
     viewModel: ProfileViewModel,
     onOpenThread: (String) -> Unit,
     onOpenGame: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val headerImageUrl = remember(user.headerKey) {
-        user.headerKey?.takeIf { it.isNotBlank() }?.let { MediaUrls.headerUrl(it) }
-    }
     val currentUsername = uiState.currentUsername
     var editTarget by remember { mutableStateOf<Post?>(null) }
     var deleteTarget by remember { mutableStateOf<Post?>(null) }
@@ -178,39 +223,11 @@ private fun ProfileContent(
     ) {
         item(key = "header") {
             Column {
-                if (headerImageUrl != null) {
-                    AsyncImage(
-                        model = headerImageUrl,
-                        contentDescription = stringResource(R.string.profile_header_content_description),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(168.dp)
-                            .clip(
-                                RoundedCornerShape(
-                                    bottomStart = 20.dp,
-                                    bottomEnd = 20.dp,
-                                ),
-                            ),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(104.dp)
-                            .clip(
-                                RoundedCornerShape(
-                                    bottomStart = 20.dp,
-                                    bottomEnd = 20.dp,
-                                ),
-                            )
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                    )
-                }
                 ProfileHeader(
                     user = user,
                     uiState = uiState,
                     onToggleFollow = viewModel::toggleFollow,
+                    onOpenFollowList = viewModel::openFollowList,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -264,7 +281,7 @@ private fun ProfileContent(
                     PostCard(
                         post = post,
                         onClick = { onOpenThread(post.id) },
-                        onProfileClick = {},
+                        onProfileClick = onOpenProfile,
                         onReplyClick = { onOpenThread(post.id) },
                         onFreshClick = { viewModel.toggleFresh(post.id) },
                         onReloadClick = { viewModel.toggleReload(post.id) },
@@ -439,12 +456,21 @@ private fun DeletePostDialog(
     )
 }
 
+private val PROFILE_COVER_HEIGHT = 176.dp
+private val PROFILE_AVATAR_OUTER_SIZE = 102.dp
+private val PROFILE_AVATAR_SIZE = 96.dp
+private val PROFILE_AVATAR_OVERLAP = 51.dp
+
 @Composable
 private fun ProfileHeader(
     user: User,
     uiState: ProfileUiState,
     onToggleFollow: () -> Unit,
+    onOpenFollowList: (ProfileFollowListKind) -> Unit,
 ) {
+    val headerImageUrl = remember(user.headerKey) {
+        user.headerKey?.takeIf { it.isNotBlank() }?.let { MediaUrls.headerUrl(it) }
+    }
     val frozenNoticeLabel = stringResource(R.string.profile_frozen_notice)
     val frozenNotice = remember(frozenNoticeLabel, user.frozen, user.frozenReason) {
         if (user.frozen == true) {
@@ -460,113 +486,239 @@ private fun ProfileHeader(
             null
         }
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            UserAvatar(
-                avatarKey = user.avatarKey,
-                username = user.username,
-                displayName = user.displayName,
-                size = 76.dp,
-            )
-            Spacer(Modifier.size(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                UserIdentityRow(
-                    displayName = user.displayName,
-                    username = user.username,
-                    nameColor = user.nameColor,
-                    badgeType = user.badgeType,
-                    titleName = user.titleName,
-                    titleNameJa = user.titleNameJa,
-                    nameStyle = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    text = "@${user.username}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (!user.bio.isNullOrBlank()) {
-            Spacer(Modifier.size(14.dp))
-            Text(
-                text = user.bio,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        if (frozenNotice != null) {
-            Spacer(Modifier.size(10.dp))
-            Text(
-                text = frozenNotice,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Spacer(Modifier.size(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text(
-                text = stringResource(R.string.following_count_format, user.followingCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.followers_count_format, user.followersCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.posts_count_format, user.postsCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        val isSelf = uiState.currentUsername != null &&
-            uiState.currentUsername.equals(user.username, ignoreCase = true)
-        if (!isSelf && user.username.isNotBlank()) {
-            Spacer(Modifier.size(16.dp))
-            if (uiState.isFollowing) {
-                OutlinedButton(
-                    onClick = onToggleFollow,
-                    enabled = !uiState.followSubmitting,
-                    shape = FlaxiaPillShape,
+    val coverShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(PROFILE_COVER_HEIGHT + PROFILE_AVATAR_OVERLAP),
+        ) {
+            if (headerImageUrl != null) {
+                AsyncImage(
+                    model = headerImageUrl,
+                    contentDescription = stringResource(R.string.profile_header_content_description),
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 44.dp),
-                ) {
-                    if (uiState.followSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text(stringResource(R.string.action_following), fontWeight = FontWeight.Medium)
-                    }
-                }
+                        .height(PROFILE_COVER_HEIGHT)
+                        .clip(coverShape),
+                )
             } else {
-                Button(
-                    onClick = onToggleFollow,
-                    enabled = !uiState.followSubmitting,
-                    shape = FlaxiaPillShape,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 44.dp),
-                ) {
-                    if (uiState.followSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Text(stringResource(R.string.action_follow))
+                        .height(PROFILE_COVER_HEIGHT)
+                        .clip(coverShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                ),
+                            ),
+                        ),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 20.dp)
+                    .size(PROFILE_AVATAR_OUTER_SIZE)
+                    .shadow(3.dp, CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(3.dp),
+            ) {
+                UserAvatar(
+                    avatarKey = user.avatarKey,
+                    username = user.username,
+                    displayName = user.displayName,
+                    size = PROFILE_AVATAR_SIZE,
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(10.dp))
+            UserIdentityRow(
+                displayName = user.displayName,
+                username = user.username,
+                nameColor = user.nameColor,
+                badgeType = user.badgeType,
+                titleName = user.titleName,
+                titleNameJa = user.titleNameJa,
+                nameStyle = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.size(3.dp))
+            Text(
+                text = "@${user.username}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!user.bio.isNullOrBlank()) {
+                Spacer(Modifier.size(12.dp))
+                Text(
+                    text = user.bio,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            if (frozenNotice != null) {
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = frozenNotice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.size(16.dp))
+            ProfileStatsRow(user = user, onOpenFollowList = onOpenFollowList)
+            val isSelf = uiState.currentUsername != null &&
+                uiState.currentUsername.equals(user.username, ignoreCase = true)
+            if (!isSelf && user.username.isNotBlank()) {
+                Spacer(Modifier.size(14.dp))
+                if (uiState.isFollowing) {
+                    OutlinedButton(
+                        onClick = onToggleFollow,
+                        enabled = !uiState.followSubmitting,
+                        shape = FlaxiaPillShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp),
+                    ) {
+                        if (uiState.followSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Text(stringResource(R.string.action_following), fontWeight = FontWeight.Medium)
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onToggleFollow,
+                        enabled = !uiState.followSubmitting,
+                        shape = FlaxiaPillShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp),
+                    ) {
+                        if (uiState.followSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Text(stringResource(R.string.action_follow))
+                        }
                     }
                 }
             }
+            Spacer(Modifier.size(18.dp))
         }
+    }
+}
+
+@Composable
+private fun ProfileStatsRow(
+    user: User,
+    onOpenFollowList: (ProfileFollowListKind) -> Unit,
+) {
+    val followingText = remember(user.followingCount) { formatCount(user.followingCount) }
+    val followersText = remember(user.followersCount) { formatCount(user.followersCount) }
+    val postsText = remember(user.postsCount) { formatCount(user.postsCount) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = FlaxiaCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProfileStatItem(
+                value = followingText,
+                label = stringResource(R.string.profile_stat_following),
+                modifier = Modifier.weight(1f),
+                onClick = { onOpenFollowList(ProfileFollowListKind.FOLLOWING) },
+                statContentDescription = stringResource(
+                    R.string.profile_following_stat_content_description,
+                    followingText,
+                ),
+            )
+            VerticalDivider(
+                modifier = Modifier.height(28.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            ProfileStatItem(
+                value = followersText,
+                label = stringResource(R.string.profile_stat_followers),
+                modifier = Modifier.weight(1f),
+                onClick = { onOpenFollowList(ProfileFollowListKind.FOLLOWERS) },
+                statContentDescription = stringResource(
+                    R.string.profile_followers_stat_content_description,
+                    followersText,
+                ),
+            )
+            VerticalDivider(
+                modifier = Modifier.height(28.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            ProfileStatItem(
+                value = postsText,
+                label = stringResource(R.string.profile_stat_posts),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileStatItem(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    statContentDescription: String? = null,
+) {
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
+    val descriptionModifier = if (statContentDescription != null) {
+        Modifier.semantics { contentDescription = statContentDescription }
+    } else {
+        Modifier
+    }
+    Column(
+        modifier = modifier
+            .then(clickModifier)
+            .then(descriptionModifier)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+        Spacer(Modifier.size(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }

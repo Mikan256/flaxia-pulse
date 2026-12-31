@@ -5,7 +5,7 @@
     <string name="reply_placeholder">返信を入力…</string>
     <string name="replies_empty">まだ返信はありません</string>
     <string name="thread_title">スレッド</string>
-    <string name="thread_replies_header">返信 (%1$d)</string>
+    <string name="thread_replies_header">返信 (%1$s)</string>
     <string name="thread_cancel">キャンセル</string>
     <string name="thread_save">保存</string>
     <string name="thread_confirm_delete">削除</string>
@@ -20,7 +20,6 @@
     <string name="thread_video_comments_open">動画コメントを開く</string>
     <string name="thread_video_comments_title">動画コメント</string>
     <string name="thread_video_comments_empty">まだ動画コメントはありません</string>
-    <string name="thread_video_comments_refresh">更新</string>
     <string name="thread_video_comments_placeholder">コメントを入力…</string>
     <string name="thread_video_comments_time_label">再生位置（例: 1:23）</string>
     <string name="thread_video_comments_time_hint">動画の再生位置（例: 1:23、最大 3:00:00）</string>

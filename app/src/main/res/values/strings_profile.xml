@@ -19,4 +19,16 @@
     <string name="profile_post_deleted">投稿を削除しました</string>
     <string name="profile_frozen_notice">このアカウントは凍結されています</string>
     <string name="profile_header_content_description">ヘッダー画像</string>
+    <string name="profile_stat_following">フォロー中</string>
+    <string name="profile_stat_followers">フォロワー</string>
+    <string name="profile_stat_posts">投稿数</string>
+    <string name="profile_following_stat_content_description">フォロー中 %1$s の一覧を開く</string>
+    <string name="profile_followers_stat_content_description">フォロワー %1$s の一覧を開く</string>
+    <string name="profile_follow_list_tab_following">フォロー中</string>
+    <string name="profile_follow_list_tab_followers">フォロワー</string>
+    <string name="profile_follow_list_empty_following">フォロー中のアカウントはまだありません</string>
+    <string name="profile_follow_list_empty_followers">フォロワーはまだいません</string>
+    <string name="profile_follow_list_load_more">もっと見る</string>
+    <string name="profile_follow_pending">処理中</string>
+    <string name="profile_follow_login_required">フォローするにはログインが必要です</string>
 </resources>

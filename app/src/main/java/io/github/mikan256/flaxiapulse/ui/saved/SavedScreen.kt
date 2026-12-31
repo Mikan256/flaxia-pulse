@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -109,17 +108,6 @@ fun SavedScreen(
                             contentDescription = stringResource(R.string.action_back),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
-                    }
-                },
-                actions = {
-                    if (uiState.isLoggedIn) {
-                        IconButton(onClick = viewModel::refresh) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.action_refresh),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -245,10 +233,18 @@ private fun SavedContent(
     ) {
         when {
             uiState.isLoading && uiState.posts.isEmpty() -> LoadingState()
-            uiState.error != null && uiState.posts.isEmpty() -> ErrorState(
-                message = uiState.error.orEmpty(),
-                onRetry = viewModel::load,
-            )
+            uiState.error != null && uiState.posts.isEmpty() -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(key = "saved_error") {
+                    Box(modifier = Modifier.fillParentMaxSize()) {
+                        ErrorState(
+                            message = uiState.error.orEmpty(),
+                            onRetry = viewModel::load,
+                        )
+                    }
+                }
+            }
             else -> {
                 val listState = rememberLazyListState()
                 val shouldLoadMore by remember {

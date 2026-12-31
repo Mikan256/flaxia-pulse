@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -144,17 +143,6 @@ fun ScheduledScreen(
                         )
                     }
                 },
-                actions = {
-                    if (uiState.isLoggedIn) {
-                        IconButton(onClick = viewModel::refresh) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.action_refresh),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
@@ -181,10 +169,18 @@ fun ScheduledScreen(
                 ) {
                     when {
                         uiState.isLoading && uiState.posts.isEmpty() -> LoadingState()
-                        uiState.error != null && uiState.posts.isEmpty() -> ErrorState(
-                            message = uiState.error.orEmpty(),
-                            onRetry = viewModel::load,
-                        )
+                        uiState.error != null && uiState.posts.isEmpty() -> LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            item(key = "scheduled_error") {
+                                Box(modifier = Modifier.fillParentMaxSize()) {
+                                    ErrorState(
+                                        message = uiState.error.orEmpty(),
+                                        onRetry = viewModel::load,
+                                    )
+                                }
+                            }
+                        }
                         else -> LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),

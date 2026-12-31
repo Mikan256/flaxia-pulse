@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="vault_section_title">Vault</string>
+    <string name="vault_section_description">下書きや推薦プロファイルをエンドツーエンド暗号化で保護します</string>
+    <string name="vault_status_disabled">未有効</string>
+    <string name="vault_status_locked">ロック中</string>
+    <string name="vault_status_unlocked">解除済み</string>
     <string name="vault_loading">Vault の状態を確認中…</string>
     <string name="vault_login_required">Flaxia にログインすると Vault を利用できます</string>
     <string name="vault_disabled_title">Vault が有効になっていません</string>

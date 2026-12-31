@@ -273,6 +273,7 @@ fun FlaxiaPulseRoot(
                 onBack = { navController.popBackStack() },
                 onOpenThread = openThread,
                 onOpenGame = openGame,
+                onOpenProfile = openProfile,
             )
         }
     }

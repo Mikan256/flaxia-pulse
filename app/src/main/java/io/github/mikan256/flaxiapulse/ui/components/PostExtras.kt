@@ -1,5 +1,8 @@
 package io.github.mikan256.flaxiapulse.ui.components
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -121,12 +124,40 @@ internal fun isHttpUrl(value: String?): Boolean {
     return trimmed.startsWith("http://") || trimmed.startsWith("https://")
 }
 
-private fun openExternalUrl(context: Context, url: String) {
+internal fun openExternalUrl(context: Context, url: String) {
     val target = url.trim()
     if (!isHttpUrl(target)) return
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }
+}
+
+internal fun copyToClipboard(context: Context, label: String, text: String): Boolean {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+    return runCatching {
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        true
+    }.getOrDefault(false)
+}
+
+internal fun sharePostExternally(context: Context, text: String, url: String): Boolean {
+    val trimmedUrl = url.trim()
+    val body = listOf(text.trim(), trimmedUrl)
+        .filter { it.isNotEmpty() }
+        .joinToString("\n")
+    if (body.isEmpty()) return false
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, body)
+        putExtra(Intent.EXTRA_SUBJECT, text.trim().takeIf { it.isNotEmpty() } ?: trimmedUrl)
+    }
+    val chooser = Intent.createChooser(send, context.getString(R.string.share_dialog_title)).apply {
+        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching { context.startActivity(chooser) }.isSuccess
 }
 
 @Composable
@@ -166,13 +197,15 @@ internal fun PostLinkPreview(
     Spacer(Modifier.height(12.dp))
     Surface(
         onClick = { openExternalUrl(context, targetUrl) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 76.dp, max = 168.dp),
         shape = FlaxiaInputShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (imageUrl != null) {
@@ -181,7 +214,7 @@ internal fun PostLinkPreview(
                     contentDescription = previewImageDescription,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(84.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer),
                 )

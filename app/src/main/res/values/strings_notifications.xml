@@ -5,7 +5,7 @@
     <string name="notifications_empty">通知はまだありません</string>
     <string name="notifications_title">通知</string>
     <string name="content_unread">未読</string>
-    <string name="unread_count_title">通知 (%1$d)</string>
+    <string name="unread_count_title">通知 (%1$s)</string>
     <string name="notification_channel_name">通知</string>
     <string name="notification_channel_description">新着通知のお知らせ</string>
     <string name="bg_notifications_title">バックグラウンド通知</string>
@@ -16,7 +16,7 @@
     <string name="notification_actor_unknown">ユーザー</string>
     <string name="notification_single_text">%1$s さん%2$s</string>
     <string name="notification_summary_text">新着通知が %1$d 件あります</string>
-    <string name="notification_extra_count_format">ほか%1$d人</string>
+    <string name="notification_extra_count_format">ほか%1$s人</string>
     <string name="notification_action_reply">が返信しました</string>
     <string name="notification_action_fresh">がFreshしました</string>
     <string name="notification_action_reload">がReloadしました</string>

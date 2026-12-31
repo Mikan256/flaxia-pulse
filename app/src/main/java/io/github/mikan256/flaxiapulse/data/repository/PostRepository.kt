@@ -91,8 +91,8 @@ class PostRepository(
         limit = limit,
     )
 
-    suspend fun createPost(text: String): CreatePostResponse =
-        authedCall(authManager) { api.createPost(text) }
+    suspend fun createPost(text: String, quotedPostId: String? = null): CreatePostResponse =
+        authedCall(authManager) { api.createPost(text, quotedPostId) }
 
     suspend fun createReply(
         postId: String,
@@ -143,6 +143,7 @@ class PostRepository(
         text: String,
         attachments: List<AttachmentInput>,
         scheduledAt: String? = null,
+        quotedPostId: String? = null,
     ): PostResponse = authedCall(authManager) {
         api.commitPost(
             CommitPostRequest(
@@ -150,11 +151,16 @@ class PostRepository(
                 text = text,
                 attachments = attachments,
                 scheduledAt = scheduledAt,
+                quotedPostId = quotedPostId,
             ),
         )
     }
 
-    suspend fun createScheduledPost(text: String, scheduledAt: String): PostResponse =
+    suspend fun createScheduledPost(
+        text: String,
+        scheduledAt: String,
+        quotedPostId: String? = null,
+    ): PostResponse =
         authedCall(authManager) {
             api.commitScheduledPost(
                 CommitPostRequest(
@@ -162,6 +168,7 @@ class PostRepository(
                     text = text,
                     attachments = null,
                     scheduledAt = scheduledAt,
+                    quotedPostId = quotedPostId,
                 ),
             )
         }
@@ -222,7 +229,7 @@ class PostRepository(
         }
         val attachments = oldPost.attachments.sortedBy { it.position }
         if (attachments.isEmpty()) {
-            val created = createScheduledPost(newText, newScheduledAt)
+            val created = createScheduledPost(newText, newScheduledAt, oldPost.quotedPostId)
             if (!isStillScheduled(oldPost.id)) {
                 rollbackCreatedPost(created.post.id)
                 throw oldNotScheduledException()
@@ -285,6 +292,7 @@ class PostRepository(
                     AttachmentInput(key = it.key, kind = it.kind)
                 },
                 scheduledAt = newScheduledAt,
+                quotedPostId = oldPost.quotedPostId,
             )
             if (!isStillScheduled(oldPost.id)) {
                 rollbackCreatedPost(created.post.id)
