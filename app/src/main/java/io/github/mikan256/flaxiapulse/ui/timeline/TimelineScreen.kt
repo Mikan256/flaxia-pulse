@@ -630,6 +630,9 @@ private fun ComposerSheet(
             runCatching { Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalDateTime() }.getOrNull()
         }
     }
+    val formattedScheduledAt = remember(scheduledAt) {
+        scheduledAt?.let { formatScheduledDateTime(it) }
+    }
     val defaultLocal = remember { LocalDateTime.now().plusHours(1) }
     val baseLocal = existingLocal ?: defaultLocal
     var showDatePicker by remember { mutableStateOf(false) }
@@ -747,7 +750,7 @@ private fun ComposerSheet(
                         Text(
                             text = stringResource(
                                 R.string.timeline_scheduled_label,
-                                formatScheduledDateTime(scheduledAt),
+                                formattedScheduledAt.orEmpty(),
                             ),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,

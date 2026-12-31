@@ -337,6 +337,12 @@ private fun ScheduledPostCard(
             !it.kind.equals("image", ignoreCase = true) && it.r2Key.isNotBlank()
         }
     }
+    val scheduledLabel = remember(post.scheduledAt) {
+        formatScheduledDateTime(post.scheduledAt.orEmpty())
+    }
+    val otherAttachmentLabels = remember(otherAttachments) {
+        otherAttachments.joinToString(" · ") { MediaUrls.attachmentLabel(it.kind) }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = FlaxiaCardShape,
@@ -351,7 +357,7 @@ private fun ScheduledPostCard(
                 Text(
                     text = stringResource(
                         R.string.scheduled_time_label,
-                        formatScheduledDateTime(post.scheduledAt.orEmpty()),
+                        scheduledLabel,
                     ),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
@@ -441,9 +447,7 @@ private fun ScheduledPostCard(
             if (otherAttachments.isNotEmpty()) {
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    text = otherAttachments.joinToString(" · ") {
-                        MediaUrls.attachmentLabel(it.kind)
-                    },
+                    text = otherAttachmentLabels,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -543,6 +547,9 @@ private fun EditScheduledDialog(
     val selectedFormatted = remember(selectedDateTime) {
         formatScheduledDateTime(formatLocalDateTimeForSchedule(selectedDateTime))
     }
+    val originalScheduledLabel = remember(post.scheduledAt) {
+        formatScheduledDateTime(post.scheduledAt.orEmpty())
+    }
 
     AlertDialog(
         onDismissRequest = { if (!pending) onDismiss() },
@@ -616,7 +623,7 @@ private fun EditScheduledDialog(
                         Text(
                             text = stringResource(
                                 R.string.scheduled_time_label,
-                                formatScheduledDateTime(post.scheduledAt.orEmpty()),
+                                originalScheduledLabel,
                             ),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,

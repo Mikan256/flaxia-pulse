@@ -82,8 +82,14 @@ private const val ALLOWED_HOST_ROOT = "flaxia.app"
 private const val ALLOWED_HOST_SUFFIX = ".flaxia.app"
 
 private const val CROWD_CONSENT_PROBE_JS =
-    "(function(){try{var e=document.querySelector('.settings-switch');" +
-        "return e? (e.checked?'granted':'ready'):'none';}catch(_){return 'none';}})()"
+    "(function(){try{var n=document.querySelectorAll('.settings-switch'),e=null,i,x,t;" +
+        "for(i=0;i<n.length;i++){x=n[i];if(x.type!=='checkbox')continue;" +
+        "t=x.closest('label')||x.parentElement;" +
+        "if(t&&/crowd/i.test(t.textContent||'')){e=x;break;}}" +
+        "if(!e){for(i=0;i<n.length;i++){x=n[i];if(x.type!=='checkbox')continue;" +
+        "var r=x.getBoundingClientRect();" +
+        "if(x.offsetParent!==null&&r.width>0&&r.height>0){e=x;break;}}}" +
+        "return e?(e.checked?'granted':'ready'):'none';}catch(_){return 'none';}})()"
 
 @Composable
 fun CrowdSettingsSection(

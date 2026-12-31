@@ -11,11 +11,13 @@ import android.os.PowerManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.app.NotificationCompat
 import io.github.mikan256.flaxiapulse.R
+import java.io.ByteArrayInputStream
 
 /**
  * Keeps an offscreen WebView alive while the user has opted in to running the
@@ -25,6 +27,7 @@ import io.github.mikan256.flaxiapulse.R
 class CrowdBackgroundService : Service() {
     private var webView: WebView? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private val minimalBootstrapHtml: String by lazy { buildCrowdMinimalBootstrapHtml() }
 
     override fun onCreate() {
         super.onCreate()
@@ -106,13 +109,13 @@ class CrowdBackgroundService : Service() {
         val existing = webView
         if (existing != null) {
             if (existing.url.isNullOrBlank()) {
-                existing.loadUrl(TARGET_URL)
+                existing.loadUrl(CROWD_MINIMAL_TARGET_URL)
             }
             return
         }
         val created = createOffscreenWebView()
         webView = created
-        created.loadUrl(TARGET_URL)
+        created.loadUrl(CROWD_MINIMAL_TARGET_URL)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -122,7 +125,8 @@ class CrowdBackgroundService : Service() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
+            // Background node has no visible media UI; require a gesture for playback.
+            mediaPlaybackRequiresUserGesture = true
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             allowFileAccess = false
             allowContentAccess = false
@@ -135,6 +139,66 @@ class CrowdBackgroundService : Service() {
         }
         view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         view.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? {
+                if (request == null) return null
+                val url = request.url ?: return null
+                val host = url.host?.lowercase()
+                val scheme = url.scheme
+                val port = url.port
+                val path = url.encodedPath
+                val query = url.encodedQuery
+                // Serve the pinned minimal bootstrap only for the exact main-frame URL so the
+                // offscreen WebView never has to start the full SPA (fallback handles failures).
+                if (
+                    request.isForMainFrame &&
+                    isCrowdMinimalBootstrapRequest(
+                        request.method,
+                        scheme,
+                        host,
+                        port,
+                        path,
+                        query,
+                    )
+                ) {
+                    return WebResourceResponse(
+                        "text/html",
+                        "utf-8",
+                        200,
+                        "OK",
+                        crowdMinimalResponseHeaders(),
+                        ByteArrayInputStream(minimalBootstrapHtml.toByteArray(Charsets.UTF_8)),
+                    )
+                }
+                // Drop nonessential image/font/media assets on Flaxia hosts to save background
+                // bandwidth; external hosts (orchestrator, Hugging Face, CDNs) pass through.
+                if (host != null && isAllowedFlaxiaHost(host)) {
+                    val pathAndQuery = buildString {
+                        append(path.orEmpty())
+                        if (query != null) {
+                            append('?')
+                            append(query)
+                        }
+                    }
+                    if (shouldBlockCrowdBackgroundResource(pathAndQuery)) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            204,
+                            "No Content",
+                            mapOf(
+                                "Cache-Control" to "no-store",
+                                "X-Content-Type-Options" to "nosniff",
+                            ),
+                            ByteArrayInputStream(ByteArray(0)),
+                        )
+                    }
+                }
+                return null
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?,
@@ -189,7 +253,6 @@ class CrowdBackgroundService : Service() {
         host == ALLOWED_HOST_ROOT || host.endsWith(ALLOWED_HOST_SUFFIX)
 
     companion object {
-        private const val TARGET_URL = "https://flaxia.app/"
         private const val ALLOWED_HOST_ROOT = "flaxia.app"
         private const val ALLOWED_HOST_SUFFIX = ".flaxia.app"
     }

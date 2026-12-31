@@ -152,6 +152,9 @@ private fun ProfileContent(
     onOpenGame: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val headerImageUrl = remember(user.headerKey) {
+        user.headerKey?.takeIf { it.isNotBlank() }?.let { MediaUrls.headerUrl(it) }
+    }
     val currentUsername = uiState.currentUsername
     var editTarget by remember { mutableStateOf<Post?>(null) }
     var deleteTarget by remember { mutableStateOf<Post?>(null) }
@@ -175,9 +178,9 @@ private fun ProfileContent(
     ) {
         item(key = "header") {
             Column {
-                if (!user.headerKey.isNullOrBlank()) {
+                if (headerImageUrl != null) {
                     AsyncImage(
-                        model = MediaUrls.headerUrl(user.headerKey),
+                        model = headerImageUrl,
                         contentDescription = stringResource(R.string.profile_header_content_description),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -442,6 +445,20 @@ private fun ProfileHeader(
     uiState: ProfileUiState,
     onToggleFollow: () -> Unit,
 ) {
+    val frozenNotice = remember(user.frozen, user.frozenReason) {
+        if (user.frozen == true) {
+            buildString {
+                append("このアカウントは凍結されています")
+                val reason = user.frozenReason
+                if (!reason.isNullOrBlank()) {
+                    append(": ")
+                    append(reason)
+                }
+            }
+        } else {
+            null
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -481,17 +498,10 @@ private fun ProfileHeader(
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        if (user.frozen == true) {
+        if (frozenNotice != null) {
             Spacer(Modifier.size(10.dp))
             Text(
-                text = buildString {
-                    append("このアカウントは凍結されています")
-                    val reason = user.frozenReason
-                    if (!reason.isNullOrBlank()) {
-                        append(": ")
-                        append(reason)
-                    }
-                },
+                text = frozenNotice,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )

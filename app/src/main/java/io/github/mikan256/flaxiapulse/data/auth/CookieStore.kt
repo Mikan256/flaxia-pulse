@@ -48,6 +48,8 @@ class CookieStore(context: Context) : CookieJar {
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         if (cookies.isEmpty()) return
+        val requestHost = url.host
+        if (requestHost.isBlank() || !isAllowedCookieHost(requestHost)) return
         synchronized(lock) {
             val now = System.currentTimeMillis()
             val current = this.cookies
@@ -167,5 +169,11 @@ class CookieStore(context: Context) : CookieJar {
         private const val PREFS_NAME = "flaxia_cookies"
         private const val KEY_COOKIES = "cookies"
         private const val SESSION_HOST = "flaxia.app"
+        private const val ALLOWED_COOKIE_HOST_SUFFIX = ".flaxia.app"
+
+        internal fun isAllowedCookieHost(host: String): Boolean {
+            val lower = host.lowercase()
+            return lower == SESSION_HOST || lower.endsWith(ALLOWED_COOKIE_HOST_SUFFIX)
+        }
     }
 }

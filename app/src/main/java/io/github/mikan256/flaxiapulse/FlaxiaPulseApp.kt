@@ -1,6 +1,12 @@
 package io.github.mikan256.flaxiapulse
 
 import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.github.mikan256.flaxiapulse.data.api.FlaxiaApi
 import io.github.mikan256.flaxiapulse.data.api.FlaxiaJson
 import io.github.mikan256.flaxiapulse.data.auth.AuthManager
@@ -23,23 +29,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Application) {
+    private val appContext: Application = context
     val json: Json = FlaxiaJson
     val cookieStore: CookieStore = CookieStore(context)
     val appPreferences: AppPreferences = AppPreferences(context)
 
-    private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+    val httpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieStore)
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
         .build()
 
-    val api: FlaxiaApi = FlaxiaApi(okHttpClient, json)
+    val api: FlaxiaApi = FlaxiaApi(httpClient, json)
     private val authManager: AuthManager = AuthManager(api, cookieStore, context)
     val authRepository: AuthRepository = AuthRepository(authManager, api)
     val postRepository: PostRepository = PostRepository(api, authManager)
@@ -65,25 +75,65 @@ class AppContainer(context: Application) {
                         val username = state.user.username
                         if (lastUsername != null && lastUsername != username) {
                             vaultManager.lock()
+                            clearImageCaches()
                         }
                         lastUsername = username
                     }
                     is AuthState.LoggedOut -> {
                         vaultManager.lock()
+                        clearImageCaches()
                         lastUsername = null
                     }
                 }
             }
         }
     }
+
+    private fun clearImageCaches() {
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val imageLoader = SingletonImageLoader.get(appContext)
+                imageLoader.memoryCache?.clear()
+                imageLoader.diskCache?.clear()
+            }
+        }
+    }
 }
 
-class FlaxiaPulseApp : Application() {
+class FlaxiaPulseApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val client = if (::container.isInitialized) {
+            container.httpClient
+        } else {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
+        return ImageLoader.Builder(context)
+            .memoryCache(
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.20)
+                    .build()
+            )
+            .diskCache(
+                DiskCache.Builder()
+                    .directory(context.cacheDir.resolve("image_cache").toOkioPath())
+                    .maxSizeBytes(100L * 1024 * 1024)
+                    .build()
+            )
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+            }
+            .build()
     }
 }

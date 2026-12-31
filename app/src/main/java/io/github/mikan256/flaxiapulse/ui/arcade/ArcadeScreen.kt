@@ -45,6 +45,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -256,7 +257,12 @@ private fun ArcadeFeed(
             }
         }
 
-        if (!uiState.hasMore && games.isNotEmpty() && pagerState.currentPage == games.lastIndex) {
+        val showEndBadge by remember(pagerState, games, uiState.hasMore) {
+            derivedStateOf {
+                !uiState.hasMore && games.isNotEmpty() && pagerState.currentPage == games.lastIndex
+            }
+        }
+        if (showEndBadge) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -302,7 +308,9 @@ private fun ArcadeGamePage(
     val createdAtLabel = remember(game.createdAt) {
         if (game.createdAt.isBlank()) "" else TimeFormat.relative(game.createdAt)
     }
-    val typeLabel = game.type?.trim()?.takeIf { it.isNotEmpty() }?.uppercase()
+    val typeLabel = remember(game.type) {
+        game.type?.trim()?.takeIf { it.isNotEmpty() }?.uppercase()
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
