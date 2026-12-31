@@ -25,3 +25,22 @@ suspend fun FlaxiaApi.getTagPosts(
     }
     return decode(TagPostsPage.serializer(), get(builder.build()))
 }
+
+suspend fun FlaxiaApi.getTrendingTags(recentCount: Int = 100): TrendingTagsResponse {
+    val safeRecentCount = recentCount.coerceIn(10, 1000)
+    val builder = urlBuilder("api", "tags", "trending").apply {
+        addQueryParameter("recent_count", safeRecentCount.toString())
+    }
+    return decode(TrendingTagsResponse.serializer(), get(builder.build()))
+}
+
+suspend fun FlaxiaApi.getTagSuggestions(query: String, limit: Int = 10): TagSuggestionsResponse {
+    val prefix = query.trim().removePrefix("#").trim()
+    if (prefix.isEmpty()) return TagSuggestionsResponse()
+    val safeLimit = limit.coerceIn(1, 20)
+    val builder = urlBuilder("api", "tags", "suggest").apply {
+        addQueryParameter("q", prefix)
+        addQueryParameter("limit", safeLimit.toString())
+    }
+    return decode(TagSuggestionsResponse.serializer(), get(builder.build()))
+}

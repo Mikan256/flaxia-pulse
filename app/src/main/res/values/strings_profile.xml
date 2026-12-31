@@ -17,5 +17,6 @@
     <string name="profile_login_poll">投票するにはログインが必要です</string>
     <string name="profile_post_updated">投稿を更新しました</string>
     <string name="profile_post_deleted">投稿を削除しました</string>
+    <string name="profile_frozen_notice">このアカウントは凍結されています</string>
     <string name="profile_header_content_description">ヘッダー画像</string>
 </resources>

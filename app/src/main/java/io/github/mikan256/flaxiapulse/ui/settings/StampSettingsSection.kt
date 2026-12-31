@@ -345,7 +345,7 @@ private fun StampRow(
         ) {
             AsyncImage(
                 model = imageUrl,
-                contentDescription = stamp.name,
+                contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(4.dp)

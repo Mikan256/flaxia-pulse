@@ -28,4 +28,19 @@
     <string name="arcade_title_network_error">ネットワークエラーが発生しました。接続を確認してください</string>
     <string name="arcade_title_internal_error">称号の処理に失敗しました</string>
     <string name="arcade_score_failed">スコアを送信できませんでした</string>
+    <string name="arcade_compose_title">新規投稿</string>
+    <string name="arcade_compose_hint">いまどうしてる？</string>
+    <string name="arcade_compose_submit">送信</string>
+    <string name="arcade_compose_cancel">キャンセル</string>
+    <string name="arcade_compose_posted">投稿しました</string>
+    <string name="arcade_compose_failed">投稿できませんでした</string>
+    <string name="arcade_compose_login_required">投稿するにはログインが必要です</string>
+    <string name="arcade_fresh_failed">Fresh を送信できませんでした</string>
+    <string name="arcade_fresh_login_required">Fresh するにはログインが必要です</string>
+    <string name="arcade_versions">バージョン</string>
+    <string name="arcade_versions_title">バージョン履歴</string>
+    <string name="arcade_versions_latest">最新</string>
+    <string name="arcade_version_number">v%1$d</string>
+    <string name="arcade_versions_current">使用中</string>
+    <string name="arcade_versions_close">閉じる</string>
 </resources>

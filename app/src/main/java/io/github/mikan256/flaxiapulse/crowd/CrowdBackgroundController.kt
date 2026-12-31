@@ -72,6 +72,26 @@ object CrowdBackgroundController {
         context.applicationContext.stopService(intent)
     }
 
+    /**
+     * Stops the background node and clears the opt-in state on logout or account switch.
+     * Callers also clear the shared WebView storage, so consent must be re-confirmed before
+     * the next opt-in. Safe when the service is not running or prefs are absent.
+     */
+    fun stopForAccountChange(context: Context) {
+        val appContext = context.applicationContext
+        runCatching {
+            prefs(appContext).edit()
+                .putBoolean(KEY_BACKGROUND_ENABLED, false)
+                .putBoolean(KEY_CONSENT_CONFIRMED, false)
+                .apply()
+        }
+        runCatching { stop(appContext) }
+        runCatching {
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            manager?.cancel(NOTIFICATION_ID)
+        }
+    }
+
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(

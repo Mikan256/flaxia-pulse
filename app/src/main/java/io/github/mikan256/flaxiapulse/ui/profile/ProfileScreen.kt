@@ -445,10 +445,11 @@ private fun ProfileHeader(
     uiState: ProfileUiState,
     onToggleFollow: () -> Unit,
 ) {
-    val frozenNotice = remember(user.frozen, user.frozenReason) {
+    val frozenNoticeLabel = stringResource(R.string.profile_frozen_notice)
+    val frozenNotice = remember(frozenNoticeLabel, user.frozen, user.frozenReason) {
         if (user.frozen == true) {
             buildString {
-                append("このアカウントは凍結されています")
+                append(frozenNoticeLabel)
                 val reason = user.frozenReason
                 if (!reason.isNullOrBlank()) {
                     append(": ")

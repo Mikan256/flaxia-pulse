@@ -676,7 +676,7 @@ private fun TitlesSection(
                                     enabled = !uiState.isSaving,
                                     label = name,
                                     description = description,
-                                    iconContent = { TitleIcon(title.icon, name) },
+                                    iconContent = { TitleIcon(title.icon) },
                                 )
                             }
                         }
@@ -743,13 +743,13 @@ private fun TitleOptionRow(
 }
 
 @Composable
-private fun TitleIcon(icon: String?, contentDescription: String) {
+private fun TitleIcon(icon: String?) {
     val value = icon?.trim().orEmpty()
     if (value.isEmpty()) return
     if (value.startsWith("http://") || value.startsWith("https://") || value.startsWith("/")) {
         AsyncImage(
             model = MediaUrls.resolveUrl(value),
-            contentDescription = contentDescription,
+            contentDescription = null,
             modifier = Modifier.size(24.dp),
             contentScale = ContentScale.Fit,
         )

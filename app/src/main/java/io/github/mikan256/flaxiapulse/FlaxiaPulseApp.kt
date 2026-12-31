@@ -23,7 +23,9 @@ import io.github.mikan256.flaxiapulse.data.repository.RecommendationRepository
 import io.github.mikan256.flaxiapulse.data.repository.SearchRepository
 import io.github.mikan256.flaxiapulse.data.repository.UserRepository
 import io.github.mikan256.flaxiapulse.data.repository.VaultRepository
+import io.github.mikan256.flaxiapulse.crowd.CrowdBackgroundController
 import io.github.mikan256.flaxiapulse.data.vault.VaultManager
+import io.github.mikan256.flaxiapulse.util.clearWebViewStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,19 +76,24 @@ class AppContainer(context: Application) {
                     is AuthState.LoggedIn -> {
                         val username = state.user.username
                         if (lastUsername != null && lastUsername != username) {
-                            vaultManager.lock()
-                            clearImageCaches()
+                            clearAccountScopedState()
                         }
                         lastUsername = username
                     }
                     is AuthState.LoggedOut -> {
-                        vaultManager.lock()
-                        clearImageCaches()
+                        clearAccountScopedState()
                         lastUsername = null
                     }
                 }
             }
         }
+    }
+
+    private fun clearAccountScopedState() {
+        runCatching { vaultManager.lock() }
+        runCatching { CrowdBackgroundController.stopForAccountChange(appContext) }
+        runCatching { clearWebViewStorage(appContext) }
+        clearImageCaches()
     }
 
     private fun clearImageCaches() {

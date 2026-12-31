@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.mikan256.flaxiapulse.data.api.ApiException
+import io.github.mikan256.flaxiapulse.data.api.MediaAnchor
+import io.github.mikan256.flaxiapulse.data.api.MediaComment
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
@@ -17,6 +19,7 @@ import io.github.mikan256.flaxiapulse.data.repository.MediaUploader
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.data.repository.UploadReadException
 import io.github.mikan256.flaxiapulse.data.repository.UploadTooLargeException
+import io.github.mikan256.flaxiapulse.util.MediaAnchorFormat
 import io.github.mikan256.flaxiapulse.util.PostText
 import io.github.mikan256.flaxiapulse.util.UploadLimits
 import java.io.IOException
@@ -38,6 +41,21 @@ data class PendingAttachment(
     val sizeBytes: Long? = null,
 )
 
+data class VideoCommentsUiState(
+    val isOpen: Boolean = false,
+    val selectedKey: String? = null,
+    val comments: List<MediaComment> = emptyList(),
+    val isLoading: Boolean = false,
+    val loadError: String? = null,
+    val text: String = "",
+    val timeInput: String = "",
+    val position: String = MediaAnchorFormat.POSITION_DANMAKU,
+    val color: String? = null,
+    val timeError: String? = null,
+    val composeError: String? = null,
+    val isSending: Boolean = false,
+)
+
 data class ThreadUiState(
     val isLoading: Boolean = true,
     val root: Post? = null,
@@ -50,6 +68,7 @@ data class ThreadUiState(
     val replyError: String? = null,
     val message: String? = null,
     val deletedPostId: String? = null,
+    val videoComments: VideoCommentsUiState = VideoCommentsUiState(),
 )
 
 class ThreadViewModel(
@@ -63,6 +82,7 @@ class ThreadViewModel(
     val authState: StateFlow<AuthState> = authRepository.authState
 
     private val pendingActions: MutableSet<String> = mutableSetOf()
+    private var videoCommentsGeneration: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -226,6 +246,310 @@ class ThreadViewModel(
                 _ui.update { it.copy(isSending = false) }
             }
         }
+    }
+
+    fun openVideoComments() {
+        val keys = videoAttachmentKeys(_ui.value.root)
+        if (keys.isEmpty()) return
+        val selectedKey = keys.first()
+        videoCommentsGeneration++
+        val generation = videoCommentsGeneration
+        _ui.update { state ->
+            state.copy(
+                videoComments = VideoCommentsUiState(
+                    isOpen = true,
+                    selectedKey = selectedKey,
+                    isLoading = true,
+                ),
+            )
+        }
+        fetchVideoComments(selectedKey, generation)
+    }
+
+    fun closeVideoComments() {
+        videoCommentsGeneration++
+        _ui.update { state ->
+            state.copy(videoComments = VideoCommentsUiState())
+        }
+    }
+
+    fun selectVideoAttachment(key: String) {
+        val state = _ui.value
+        if (!state.videoComments.isOpen) return
+        val keys = videoAttachmentKeys(state.root)
+        if (key !in keys) return
+        if (state.videoComments.selectedKey == key) return
+        videoCommentsGeneration++
+        val generation = videoCommentsGeneration
+        _ui.update { current ->
+            current.copy(
+                videoComments = current.videoComments.copy(
+                    selectedKey = key,
+                    comments = emptyList(),
+                    isLoading = true,
+                    loadError = null,
+                ),
+            )
+        }
+        fetchVideoComments(key, generation)
+    }
+
+    fun refreshVideoComments() {
+        val state = _ui.value
+        val vc = state.videoComments
+        if (!vc.isOpen) return
+        val keys = videoAttachmentKeys(state.root)
+        val key = vc.selectedKey?.takeIf { it in keys } ?: keys.firstOrNull() ?: return
+        videoCommentsGeneration++
+        val generation = videoCommentsGeneration
+        _ui.update { current ->
+            current.copy(
+                videoComments = current.videoComments.copy(
+                    selectedKey = key,
+                    isLoading = true,
+                    loadError = null,
+                ),
+            )
+        }
+        fetchVideoComments(key, generation)
+    }
+
+    fun onVideoCommentTextChange(text: String) {
+        _ui.update { state ->
+            state.copy(
+                videoComments = state.videoComments.copy(
+                    text = text,
+                    composeError = null,
+                ),
+            )
+        }
+    }
+
+    fun onVideoCommentTimeChange(input: String) {
+        _ui.update { state ->
+            state.copy(
+                videoComments = state.videoComments.copy(
+                    timeInput = input,
+                    timeError = null,
+                    composeError = null,
+                ),
+            )
+        }
+    }
+
+    fun onVideoCommentPositionChange(position: String) {
+        if (position !in MediaAnchorFormat.POSITIONS) return
+        _ui.update { state ->
+            state.copy(videoComments = state.videoComments.copy(position = position))
+        }
+    }
+
+    fun onVideoCommentColorChange(color: String?) {
+        val normalized = color?.takeIf { it in MediaAnchorFormat.COLORS }
+        _ui.update { state ->
+            state.copy(videoComments = state.videoComments.copy(color = normalized))
+        }
+    }
+
+    fun sendVideoComment() {
+        val state = _ui.value
+        val vc = state.videoComments
+        if (!vc.isOpen || vc.isSending) return
+        val selectedKey = vc.selectedKey?.takeIf { key ->
+            key.isNotBlank() && key in videoAttachmentKeys(state.root)
+        }
+        if (selectedKey == null) {
+            _ui.update { current ->
+                current.copy(
+                    videoComments = current.videoComments.copy(
+                        composeError = MESSAGE_VIDEO_COMMENT_NO_VIDEO,
+                    ),
+                )
+            }
+            return
+        }
+        val text = vc.text
+        if (text.isBlank()) {
+            _ui.update { current ->
+                current.copy(
+                    videoComments = current.videoComments.copy(
+                        composeError = MESSAGE_VIDEO_COMMENT_TEXT_EMPTY,
+                    ),
+                )
+            }
+            return
+        }
+        if (text.length > MediaAnchorFormat.MAX_COMMENT_LENGTH) {
+            _ui.update { current ->
+                current.copy(
+                    videoComments = current.videoComments.copy(
+                        composeError = MESSAGE_VIDEO_COMMENT_TOO_LONG,
+                    ),
+                )
+            }
+            return
+        }
+        val timeMs = MediaAnchorFormat.parseMediaTime(vc.timeInput)
+        if (timeMs == null) {
+            _ui.update { current ->
+                current.copy(
+                    videoComments = current.videoComments.copy(
+                        timeError = MESSAGE_VIDEO_COMMENT_TIME_INVALID,
+                    ),
+                )
+            }
+            return
+        }
+        if (!state.isLoggedIn) {
+            _ui.update { current ->
+                current.copy(
+                    videoComments = current.videoComments.copy(
+                        composeError = MESSAGE_VIDEO_COMMENT_LOGIN_REQUIRED,
+                    ),
+                )
+            }
+            return
+        }
+        val anchor = MediaAnchor(
+            attachmentKey = selectedKey,
+            timeMs = timeMs,
+            position = vc.position.takeIf { it in MediaAnchorFormat.POSITIONS }
+                ?: MediaAnchorFormat.POSITION_DANMAKU,
+            color = vc.color?.takeIf { it in MediaAnchorFormat.COLORS },
+        )
+        _ui.update { current ->
+            current.copy(
+                videoComments = current.videoComments.copy(
+                    isSending = true,
+                    composeError = null,
+                    timeError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val response = postRepository.createReply(
+                    postId = postId,
+                    replyId = UUID.randomUUID().toString(),
+                    text = text,
+                    hashtags = PostText.extractHashtags(text),
+                    gifKey = null,
+                    media = anchor,
+                )
+                val reply = response.reply
+                val added = reply.id.isNotBlank()
+                videoCommentsGeneration++
+                val generation = videoCommentsGeneration
+                _ui.update { current ->
+                    val currentVc = current.videoComments
+                    current.copy(
+                        root = if (added) {
+                            current.root?.let { it.copy(replyCount = it.replyCount + 1) }
+                        } else {
+                            current.root
+                        },
+                        replies = if (added) {
+                            (current.replies + reply).distinctBy { it.id }
+                        } else {
+                            current.replies
+                        },
+                        videoComments = currentVc.copy(
+                            text = "",
+                            timeInput = "",
+                            composeError = null,
+                            timeError = null,
+                            isLoading = true,
+                            loadError = null,
+                        ),
+                        message = MESSAGE_VIDEO_COMMENT_POSTED,
+                    )
+                }
+                if (_ui.value.videoComments.isOpen && _ui.value.videoComments.selectedKey == selectedKey) {
+                    fetchVideoComments(selectedKey, generation)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { current ->
+                    current.copy(
+                        videoComments = current.videoComments.copy(
+                            composeError = e.toUserMessage(),
+                        ),
+                    )
+                }
+            } finally {
+                _ui.update { current ->
+                    if (current.videoComments.isSending) {
+                        current.copy(
+                            videoComments = current.videoComments.copy(isSending = false),
+                        )
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fetchVideoComments(key: String, generation: Long) {
+        viewModelScope.launch {
+            try {
+                val response = postRepository.getMediaComments(
+                    postId = postId,
+                    attachmentKey = key,
+                    limit = VIDEO_COMMENTS_LIMIT,
+                )
+                if (generation != videoCommentsGeneration) return@launch
+                _ui.update { current ->
+                    val vc = current.videoComments
+                    if (!vc.isOpen || vc.selectedKey != key) {
+                        current
+                    } else {
+                        current.copy(
+                            videoComments = vc.copy(
+                                comments = response.comments.distinctBy { it.id },
+                                isLoading = false,
+                                loadError = null,
+                            ),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != videoCommentsGeneration) return@launch
+                _ui.update { current ->
+                    val vc = current.videoComments
+                    if (!vc.isOpen || vc.selectedKey != key) {
+                        current
+                    } else {
+                        current.copy(
+                            videoComments = vc.copy(
+                                isLoading = false,
+                                loadError = e.toUserMessage(),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun videoAttachmentKeys(post: Post?): List<String> {
+        if (post == null) return emptyList()
+        val keys = mutableListOf<String>()
+        post.attachments
+            .sortedBy { it.position }
+            .forEach { attachment ->
+                if (attachment.kind.equals("video", ignoreCase = true) && attachment.r2Key.isNotBlank()) {
+                    keys += attachment.r2Key
+                }
+            }
+        val legacy = post.gifKey?.takeIf { key ->
+            key.isNotBlank() && MediaAnchorFormat.isVideoAttachmentKey(key)
+        }
+        if (legacy != null) keys += legacy
+        return keys.distinct()
     }
 
     fun toggleReaction(post: Post, emoji: String) {
@@ -531,8 +855,15 @@ class ThreadViewModel(
 
     companion object {
         private const val MB = 1024L * 1024L
+        private const val VIDEO_COMMENTS_LIMIT = 500
         private const val MESSAGE_ATTACHMENT_INVALID_KIND = "画像・音声・動画・PDF のみ添付できます"
         private const val MESSAGE_ATTACHMENT_READ_FAILED = "ファイルを読み込めませんでした"
+        private const val MESSAGE_VIDEO_COMMENT_NO_VIDEO = "動画が見つかりません"
+        private const val MESSAGE_VIDEO_COMMENT_TEXT_EMPTY = "コメントを入力してください"
+        private const val MESSAGE_VIDEO_COMMENT_TOO_LONG = "100文字以内で入力してください"
+        private const val MESSAGE_VIDEO_COMMENT_TIME_INVALID = "再生位置を正しく入力してください（例: 1:23、最大 3:00:00）"
+        private const val MESSAGE_VIDEO_COMMENT_LOGIN_REQUIRED = "コメントするにはログインが必要です"
+        private const val MESSAGE_VIDEO_COMMENT_POSTED = "コメントしました"
 
         fun factory(
             postRepository: PostRepository,

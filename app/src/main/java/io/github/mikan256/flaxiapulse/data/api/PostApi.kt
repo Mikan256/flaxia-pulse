@@ -35,6 +35,26 @@ suspend fun FlaxiaApi.getPost(id: String): Post =
 suspend fun FlaxiaApi.getThread(id: String): ThreadResponse =
     decode(ThreadResponse.serializer(), get(urlBuilder("api", "posts", id, "thread").build()))
 
+suspend fun FlaxiaApi.getMediaComments(
+    postId: String,
+    key: String,
+    after: String? = null,
+    limit: Int = 500,
+): MediaCommentsResponse {
+    val builder = urlBuilder("api", "posts", postId, "media-comments").apply {
+        addQueryParameter("key", key)
+        if (!after.isNullOrBlank()) addQueryParameter("after", after)
+        addQueryParameter("limit", limit.coerceIn(500, 1000).toString())
+    }
+    return decode(MediaCommentsResponse.serializer(), get(builder.build()))
+}
+
+suspend fun FlaxiaApi.getPostVersions(postId: String): List<GameVersion> =
+    decode(
+        GameVersionsResponse.serializer(),
+        get(urlBuilder("api", "posts", postId, "versions").build()),
+    ).versions
+
 suspend fun FlaxiaApi.createPost(text: String): CreatePostResponse =
     decode(
         CreatePostResponse.serializer(),
@@ -50,13 +70,20 @@ suspend fun FlaxiaApi.createReply(
     text: String,
     hashtags: List<String>,
     gifKey: String? = null,
+    media: MediaAnchor? = null,
 ): ReplyCommitResponse =
     decode(
         ReplyCommitResponse.serializer(),
         postJson(
             urlBuilder("api", "posts", postId, "replies", "commit").build(),
             json.encodeToString(
-                ReplyCommitRequest(replyId = replyId, text = text, hashtags = hashtags, gifKey = gifKey),
+                ReplyCommitRequest(
+                    replyId = replyId,
+                    text = text,
+                    hashtags = hashtags,
+                    gifKey = gifKey,
+                    media = media,
+                ),
             ),
         ),
     )

@@ -59,6 +59,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -595,7 +597,9 @@ private fun ArcadeActionButton(
             shape = CircleShape,
             color = Color.Black.copy(alpha = 0.38f),
             contentColor = Color.White,
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier
+                .size(52.dp)
+                .semantics { role = Role.Button },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 icon()

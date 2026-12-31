@@ -214,6 +214,17 @@ class GameLoaderProxyTest {
     }
 
     @Test
+    fun allowsLoaderPlayerWithCacheBustingVersionQuery() {
+        val path = "/game-loader/player?post=abc123&v=2.0.1"
+        assertTrue(isGameLoaderProxyTarget("GET", "flaxia.app", path))
+        assertTrue(isGameLoaderProxyRequest("GET", "https", "flaxia.app", 443, path))
+        assertEquals(
+            "https://sandbox.flaxia.app/game-loader/player?post=abc123&v=2.0.1",
+            upstreamGameLoaderUrl(path),
+        )
+    }
+
+    @Test
     fun returnsCacheTtlsAndStaleFallbackPolicy() {
         assertEquals(300_000L, GAME_LOADER_HTML_CACHE_TTL_MS)
         assertEquals(1_800_000L, GAME_LOADER_STATIC_CACHE_TTL_MS)

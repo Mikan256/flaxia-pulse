@@ -21,6 +21,10 @@
     <string name="search_delete_title">投稿を削除しますか？</string>
     <string name="search_delete_message">この操作は取り消せません。</string>
     <string name="search_tag_header">#%1$s</string>
+    <string name="search_trending_title">トレンドタグ</string>
+    <string name="search_trending_error">トレンドタグを取得できませんでした</string>
+    <string name="search_trending_empty">トレンドタグはありません</string>
+    <string name="search_tag_trending_meta">%1$d 投稿 · %2$s</string>
     <string name="search_loading_more">読み込み中…</string>
     <string name="search_login_reaction">リアクションするにはログインが必要です</string>
     <string name="search_login_poll">投票するにはログインが必要です</string>

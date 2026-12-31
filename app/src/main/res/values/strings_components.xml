@@ -54,4 +54,8 @@
     <string name="post_stamp_section">カスタムスタンプ</string>
     <string name="post_stamps_empty">スタンプはまだありません</string>
     <string name="content_stamp">スタンプ %1$s</string>
+    <string name="content_media_anchor">動画コメント %1$s</string>
+    <string name="content_media_anchor_with_position">動画コメント %1$s、%2$s</string>
+    <string name="media_anchor_position_top">上</string>
+    <string name="media_anchor_position_bottom">下</string>
 </resources>

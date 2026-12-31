@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.mikan256.flaxiapulse.data.api.Post
+import io.github.mikan256.flaxiapulse.data.api.SuggestedTag
+import io.github.mikan256.flaxiapulse.data.api.TrendingTag
 import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
@@ -14,6 +16,8 @@ import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.data.repository.SearchRepository
 import io.github.mikan256.flaxiapulse.util.PostText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +43,11 @@ data class SearchUiState(
     val tagPosts: List<Post> = emptyList(),
     val tagNextCursor: String? = null,
     val isLoadingMoreTag: Boolean = false,
+    val trendingTags: List<TrendingTag> = emptyList(),
+    val isLoadingTrending: Boolean = false,
+    val trendingError: String? = null,
+    val suggestedTags: List<SuggestedTag> = emptyList(),
+    val isLoadingSuggestions: Boolean = false,
     val message: String? = null,
     val hasSearched: Boolean = false,
 )
@@ -54,8 +63,11 @@ class SearchViewModel(
     val authState: StateFlow<AuthState> = authRepository.authState
 
     private val pendingActions: MutableSet<String> = mutableSetOf()
+    private var suggestJob: Job? = null
+    private var trendingJob: Job? = null
 
     fun onQueryChange(query: String) {
+        val selectedTab = _ui.value.selectedTab
         _ui.update { state ->
             if (query.isBlank()) {
                 state.copy(
@@ -63,17 +75,125 @@ class SearchViewModel(
                     error = null,
                     isLoading = false,
                     hasSearched = false,
+                    isLoadingMoreTag = false,
+                    suggestedTags = emptyList(),
+                    isLoadingSuggestions = false,
                 )
             } else {
                 state.copy(query = query, error = null)
             }
         }
+        if (selectedTab == SearchTab.TAGS) {
+            if (query.isBlank()) {
+                suggestJob?.cancel()
+                loadTrendingTags()
+            } else {
+                scheduleTagSuggestions(query)
+            }
+        }
     }
 
     fun selectTab(tab: SearchTab) {
-        _ui.update { it.copy(selectedTab = tab) }
-        if (_ui.value.query.isNotBlank()) {
+        if (tab != SearchTab.TAGS) {
+            suggestJob?.cancel()
+            _ui.update {
+                it.copy(
+                    selectedTab = tab,
+                    suggestedTags = emptyList(),
+                    isLoadingSuggestions = false,
+                )
+            }
+        } else {
+            _ui.update { it.copy(selectedTab = tab) }
+        }
+        val query = _ui.value.query
+        if (query.isNotBlank()) {
             search()
+        } else if (tab == SearchTab.TAGS) {
+            loadTrendingTags()
+        }
+    }
+
+    fun onTagSelected(tag: String) {
+        val normalized = tag.trim().removePrefix("#").trim()
+        if (normalized.isEmpty()) return
+        suggestJob?.cancel()
+        _ui.update {
+            it.copy(
+                query = "#$normalized",
+                error = null,
+                suggestedTags = emptyList(),
+                isLoadingSuggestions = false,
+            )
+        }
+        if (_ui.value.selectedTab == SearchTab.TAGS) {
+            searchTag(normalized)
+        } else {
+            search()
+        }
+    }
+
+    fun loadTrendingTags(force: Boolean = false) {
+        val state = _ui.value
+        if (state.isLoadingTrending) return
+        if (!force && state.trendingTags.isNotEmpty()) return
+        trendingJob?.cancel()
+        _ui.update { it.copy(isLoadingTrending = true, trendingError = null) }
+        trendingJob = viewModelScope.launch {
+            try {
+                val tags = searchRepository.trendingTags()
+                _ui.update {
+                    it.copy(
+                        trendingTags = tags,
+                        isLoadingTrending = false,
+                        trendingError = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(
+                        isLoadingTrending = false,
+                        trendingError = e.toUserMessage(),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scheduleTagSuggestions(query: String) {
+        val prefix = query.trim().removePrefix("#").trim()
+        suggestJob?.cancel()
+        if (prefix.isEmpty()) {
+            _ui.update { it.copy(suggestedTags = emptyList(), isLoadingSuggestions = false) }
+            return
+        }
+        _ui.update { it.copy(isLoadingSuggestions = true, suggestedTags = emptyList()) }
+        suggestJob = viewModelScope.launch {
+            try {
+                delay(SUGGEST_DEBOUNCE_MS)
+                val tags = searchRepository.suggestTags(prefix, limit = SUGGEST_LIMIT)
+                _ui.update { current ->
+                    val currentPrefix = current.query.trim().removePrefix("#").trim()
+                    if (current.selectedTab != SearchTab.TAGS || currentPrefix != prefix) {
+                        current
+                    } else {
+                        current.copy(suggestedTags = tags, isLoadingSuggestions = false)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _ui.update { current ->
+                    val currentPrefix = current.query.trim().removePrefix("#").trim()
+                    if (current.selectedTab != SearchTab.TAGS || currentPrefix != prefix) {
+                        current
+                    } else {
+                        current.copy(suggestedTags = emptyList(), isLoadingSuggestions = false)
+                    }
+                }
+            }
         }
     }
 
@@ -81,6 +201,10 @@ class SearchViewModel(
         val state = _ui.value
         val trimmed = state.query.trim()
         val tab = state.selectedTab
+        if (tab == SearchTab.TAGS) {
+            suggestJob?.cancel()
+            _ui.update { it.copy(suggestedTags = emptyList(), isLoadingSuggestions = false) }
+        }
         if (trimmed.isEmpty()) {
             _ui.update {
                 it.copy(
@@ -419,6 +543,8 @@ class SearchViewModel(
 
     companion object {
         private const val PAGE_SIZE = 20
+        private const val SUGGEST_LIMIT = 10
+        private const val SUGGEST_DEBOUNCE_MS = 280L
 
         fun factory(
             searchRepository: SearchRepository,

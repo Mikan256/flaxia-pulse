@@ -2,6 +2,7 @@ package io.github.mikan256.flaxiapulse.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +66,7 @@ import coil3.compose.AsyncImage
 import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.Attachment
+import io.github.mikan256.flaxiapulse.data.api.MediaAnchor
 import io.github.mikan256.flaxiapulse.data.api.Poll
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.ReactionSummary
@@ -72,6 +75,7 @@ import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveDark
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveLight
 import io.github.mikan256.flaxiapulse.util.LinkText
+import io.github.mikan256.flaxiapulse.util.MediaAnchorFormat
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.TimeFormat
 import kotlin.math.roundToInt
@@ -159,7 +163,7 @@ fun PostCard(
                         .weight(1f)
                         .then(
                             if (post.username.isNotBlank()) {
-                                Modifier.clickable { onProfileClick(post.username) }
+                                Modifier.clickable(role = Role.Button) { onProfileClick(post.username) }
                             } else {
                                 Modifier
                             },
@@ -203,6 +207,11 @@ fun PostCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+            }
+
+            post.mediaAnchor?.let { anchor ->
+                Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+                MediaAnchorBadge(anchor = anchor)
             }
 
             if (imageAttachments.isNotEmpty()) {
@@ -277,7 +286,7 @@ fun PostCard(
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_attach),
-                                        contentDescription = stringResource(R.string.content_attachment, label),
+                                        contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(14.dp),
                                     )
@@ -373,6 +382,92 @@ fun PostCard(
             postId = post.id,
             onDismiss = { showReportDialog = false },
         )
+    }
+}
+
+internal fun mediaAnchorColor(color: String?): Color? = when (color?.lowercase()) {
+    "white" -> Color(0xFFF8FAFC)
+    "red" -> Color(0xFFEF4444)
+    "orange" -> Color(0xFFF97316)
+    "yellow" -> Color(0xFFEAB308)
+    "green" -> Color(0xFF22C55E)
+    "blue" -> Color(0xFF3B82F6)
+    "purple" -> Color(0xFF8B5CF6)
+    "pink" -> Color(0xFFEC4899)
+    "gray" -> Color(0xFF6B7280)
+    else -> null
+}
+
+@Composable
+internal fun MediaAnchorBadge(anchor: MediaAnchor, modifier: Modifier = Modifier) {
+    MediaTimeBadge(
+        timeMs = anchor.timeMs,
+        position = anchor.position,
+        color = anchor.color,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun MediaTimeBadge(
+    timeMs: Long,
+    position: String,
+    color: String?,
+    modifier: Modifier = Modifier,
+) {
+    val timeText = remember(timeMs) { MediaAnchorFormat.formatMediaTime(timeMs) }
+    val positionLabel = when (position.lowercase()) {
+        "top" -> stringResource(R.string.media_anchor_position_top)
+        "bottom" -> stringResource(R.string.media_anchor_position_bottom)
+        else -> null
+    }
+    val description = if (positionLabel != null) {
+        stringResource(R.string.content_media_anchor_with_position, timeText, positionLabel)
+    } else {
+        stringResource(R.string.content_media_anchor, timeText)
+    }
+    val dotColor = mediaAnchorColor(color)
+    Surface(
+        modifier = modifier.semantics { contentDescription = description },
+        shape = FlaxiaPillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "▶",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = timeText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (positionLabel != null) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = positionLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (dotColor != null) {
+                Spacer(Modifier.width(5.dp))
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                )
+            }
+        }
     }
 }
 
@@ -963,7 +1058,7 @@ private fun PostAction(
     Row(
         modifier = modifier
             .clip(FlaxiaPillShape)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.Center,

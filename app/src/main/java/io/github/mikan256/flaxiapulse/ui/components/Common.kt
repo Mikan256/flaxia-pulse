@@ -89,7 +89,7 @@ fun UserAvatar(
     val baseModifier = modifier
         .size(size)
         .clip(CircleShape)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick, role = Role.Button) else Modifier)
 
     Box(modifier = baseModifier, contentAlignment = Alignment.Center) {
         Box(

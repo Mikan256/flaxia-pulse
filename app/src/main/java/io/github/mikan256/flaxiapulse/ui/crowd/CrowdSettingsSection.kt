@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -126,6 +128,7 @@ fun CrowdSettingsSection(
     val enabledMessage = stringResource(R.string.crowd_enabled_message)
     val disabledMessage = stringResource(R.string.crowd_disabled_message)
     val enableFailedMessage = stringResource(R.string.crowd_enable_failed)
+    val backgroundTitle = stringResource(R.string.crowd_background_title)
 
     val onToggle: (Boolean) -> Unit = { checked ->
         if (!isLoggedIn) {
@@ -167,7 +170,7 @@ fun CrowdSettingsSection(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.crowd_background_title),
+                            text = backgroundTitle,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
@@ -177,6 +180,9 @@ fun CrowdSettingsSection(
                             checked = backgroundEnabled,
                             onCheckedChange = onToggle,
                             enabled = isLoggedIn,
+                            modifier = Modifier.semantics {
+                                contentDescription = backgroundTitle
+                            },
                         )
                     }
                     if (!isLoggedIn) {

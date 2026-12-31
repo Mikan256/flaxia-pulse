@@ -24,6 +24,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,20 +37,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -69,8 +76,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -84,15 +93,23 @@ import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.crowd.CrowdBackgroundController
 import io.github.mikan256.flaxiapulse.data.api.ApiException
 import io.github.mikan256.flaxiapulse.data.api.GameTitleRequest
+import io.github.mikan256.flaxiapulse.data.api.GameVersion
 import io.github.mikan256.flaxiapulse.data.api.SubmitScoreRequest
+import io.github.mikan256.flaxiapulse.data.api.getPostVersions
 import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.multiplayer.MultiplayerSession
 import io.github.mikan256.flaxiapulse.data.multiplayer.parseGameBridgeMessage
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
+import io.github.mikan256.flaxiapulse.ui.components.CounterText
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
+import io.github.mikan256.flaxiapulse.ui.components.InlineError
 import io.github.mikan256.flaxiapulse.util.BoundedReadResult
+import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.TimeFormat
 import io.github.mikan256.flaxiapulse.util.GAME_LOADER_CACHE_MAX_ENTRIES
 import io.github.mikan256.flaxiapulse.util.GAME_LOADER_CACHE_MAX_TOTAL_BYTES
 import io.github.mikan256.flaxiapulse.util.GAME_LOADER_MAX_RESPONSE_BYTES
@@ -650,7 +667,10 @@ private const val GAME_BRIDGE_JS = """
         t === 'CREATE_TITLE' ||
         t === 'AWARD_TITLE' ||
         t === 'POST_SCORE' ||
-        t === 'REQUEST_IDENTITY';
+        t === 'REQUEST_IDENTITY' ||
+        t === 'REQUEST_FULLSCREEN' ||
+        t === 'REQUEST_FRESH' ||
+        t === 'REQUEST_COMPOSE';
       if (!allowed) return;
       if (window.FlaxiaAndroidGame && typeof window.FlaxiaAndroidGame.send === 'function') {
         window.FlaxiaAndroidGame.send(token, JSON.stringify(d));
@@ -679,6 +699,16 @@ private fun buildPlayerIdentityMessage(authState: AuthState): String =
     buildJsonObject {
         put("type", "PLAYER_IDENTITY")
         put("identity", buildPlayerIdentity(authState))
+    }.toString()
+
+private fun fullscreenResponseMessage(granted: Boolean): String =
+    buildJsonObject {
+        put("type", if (granted) "FULLSCREEN_GRANTED" else "FULLSCREEN_DENIED")
+    }.toString()
+
+private fun freshResponseMessage(granted: Boolean): String =
+    buildJsonObject {
+        put("type", if (granted) "FRESH_GRANTED" else "FRESH_DENIED")
     }.toString()
 
 private fun buildPlayerIdentity(authState: AuthState): JsonElement {
@@ -752,10 +782,16 @@ fun GamePlayerScreen(
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as FlaxiaPulseApp).container
+    }
     val rootView = LocalView.current
     val threadUrl = remember(postId) { "$THREAD_BASE_URL${Uri.encode(postId)}" }
 
     var reloadSignal by remember(postId) { mutableStateOf(0) }
+    var versions by remember(postId) { mutableStateOf<List<GameVersion>>(emptyList()) }
+    var showVersionsDialog by remember(postId) { mutableStateOf(false) }
+    var selectedVersionId by remember(postId) { mutableStateOf<String?>(null) }
     var customView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember {
         mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
@@ -776,11 +812,38 @@ fun GamePlayerScreen(
 
     val post = uiState.post
     val isSwf = post?.swfKey?.trim()?.startsWith("swf/") == true
-    val playerUrl = remember(postId, isSwf) {
+    LaunchedEffect(postId, post?.id, isSwf) {
+        if (post == null || isSwf) {
+            versions = emptyList()
+            selectedVersionId = null
+            showVersionsDialog = false
+            return@LaunchedEffect
+        }
+        val fetched = try {
+            container.api.getPostVersions(postId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        versions = fetched
+        val selected = selectedVersionId
+        if (selected != null && fetched.none { it.id == selected }) {
+            selectedVersionId = null
+        }
+    }
+    val playerUrl = remember(postId, isSwf, selectedVersionId) {
         if (isSwf) {
             "$SWF_PLAYER_BASE_URL${Uri.encode(postId)}"
         } else {
-            "$SANDBOX_PLAYER_BASE_URL?post=${Uri.encode(postId)}"
+            buildString {
+                append(SANDBOX_PLAYER_BASE_URL)
+                append("?post=").append(Uri.encode(postId))
+                val versionId = selectedVersionId
+                if (!versionId.isNullOrBlank()) {
+                    append("&v=").append(Uri.encode(versionId))
+                }
+            }
         }
     }
 
@@ -821,6 +884,14 @@ fun GamePlayerScreen(
                         }
                     },
                     actions = {
+                        if (post != null && !isSwf && versions.isNotEmpty()) {
+                            TextButton(onClick = { showVersionsDialog = true }) {
+                                Text(
+                                    text = stringResource(R.string.arcade_versions),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
                         IconButton(onClick = { onOpenThread(postId) }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_reply),
@@ -861,6 +932,7 @@ fun GamePlayerScreen(
                         key(postId, playerUrl) {
                             PlayerViewport(
                                 postId = postId,
+                                postRepository = postRepository,
                                 playerUrl = playerUrl,
                                 isSwf = isSwf,
                                 reloadSignal = reloadSignal,
@@ -918,6 +990,22 @@ fun GamePlayerScreen(
         }
 
     }
+
+    if (showVersionsDialog && !isSwf && versions.isNotEmpty()) {
+        VersionHistoryDialog(
+            versions = versions,
+            selectedVersionId = selectedVersionId,
+            onSelectLatest = {
+                selectedVersionId = null
+                showVersionsDialog = false
+            },
+            onSelectVersion = { version ->
+                selectedVersionId = version.id
+                showVersionsDialog = false
+            },
+            onDismiss = { showVersionsDialog = false },
+        )
+    }
 }
 
 // Lint's JavascriptInterface check cannot resolve the remembered local bridge instance here;
@@ -926,6 +1014,7 @@ fun GamePlayerScreen(
 @Composable
 private fun PlayerViewport(
     postId: String,
+    postRepository: PostRepository,
     playerUrl: String,
     isSwf: Boolean,
     reloadSignal: Int,
@@ -947,8 +1036,16 @@ private fun PlayerViewport(
     val titleNetworkErrorMessage = stringResource(R.string.arcade_title_network_error)
     val titleInternalErrorMessage = stringResource(R.string.arcade_title_internal_error)
     val scoreFailedMessage = stringResource(R.string.arcade_score_failed)
+    val composePostedMessage = stringResource(R.string.arcade_compose_posted)
+    val composeFailedMessage = stringResource(R.string.arcade_compose_failed)
+    val composeLoginRequiredMessage = stringResource(R.string.arcade_compose_login_required)
+    val freshFailedMessage = stringResource(R.string.arcade_fresh_failed)
+    val freshLoginRequiredMessage = stringResource(R.string.arcade_fresh_login_required)
 
     var progress by remember(playerUrl) { mutableStateOf(0) }
+    var composeText by remember { mutableStateOf<String?>(null) }
+    var composeSubmitting by remember { mutableStateOf(false) }
+    var composeError by remember { mutableStateOf<String?>(null) }
     var pageLoaded by remember(playerUrl) { mutableStateOf(false) }
     var webError by remember(playerUrl) { mutableStateOf<String?>(null) }
     var canGoBack by remember(playerUrl) { mutableStateOf(false) }
@@ -984,6 +1081,62 @@ private fun PlayerViewport(
     fun handleGameBridgeMessage(json: String) {
         val message = parseGameBridgeMessage(json) ?: return
         when (message.type) {
+            "REQUEST_FULLSCREEN" -> {
+                // The player is already a dedicated full-screen route on Android (its WebView
+                // fills the content viewport), so report the request as granted. HTML5 media
+                // fullscreen continues to be handled through the WebChromeClient custom view.
+                dispatchToGame(fullscreenResponseMessage(granted = true))
+            }
+
+            "REQUEST_FRESH" -> {
+                if (container.authRepository.authState.value !is AuthState.LoggedIn) {
+                    dispatchToGame(freshResponseMessage(granted = false))
+                    Toast.makeText(context, freshLoginRequiredMessage, Toast.LENGTH_SHORT).show()
+                    return
+                }
+                scope.launch {
+                    try {
+                        postRepository.toggleFresh(postId)
+                        if (!disposed.get()) {
+                            dispatchToGame(freshResponseMessage(granted = true))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ApiException) {
+                        if (!disposed.get()) {
+                            dispatchToGame(freshResponseMessage(granted = false))
+                            Toast.makeText(
+                                context,
+                                if (e.status == 401) freshLoginRequiredMessage else freshFailedMessage,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    } catch (_: IOException) {
+                        if (!disposed.get()) {
+                            dispatchToGame(freshResponseMessage(granted = false))
+                            Toast.makeText(context, freshFailedMessage, Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: Exception) {
+                        if (!disposed.get()) {
+                            dispatchToGame(freshResponseMessage(granted = false))
+                            Toast.makeText(context, freshFailedMessage, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+
+            "REQUEST_COMPOSE" -> {
+                if (composeText != null || composeSubmitting) return
+                if (container.authRepository.authState.value !is AuthState.LoggedIn) {
+                    Toast.makeText(context, composeLoginRequiredMessage, Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val rawText = message.stringField("text")
+                composeError = null
+                composeSubmitting = false
+                composeText = rawText?.take(PostText.MAX_LENGTH) ?: ""
+            }
+
             "REQUEST_IDENTITY" -> {
                 dispatchToGame(buildPlayerIdentityMessage(container.authRepository.authState.value))
             }
@@ -1158,6 +1311,50 @@ private fun PlayerViewport(
             }
 
             else -> session.handleGameMessage(json)
+        }
+    }
+
+    fun submitComposePost() {
+        val text = composeText ?: return
+        val validationError = PostText.validationError(text)
+        if (validationError != null) {
+            composeError = validationError
+            return
+        }
+        if (composeSubmitting) return
+        if (container.authRepository.authState.value !is AuthState.LoggedIn) {
+            composeError = composeLoginRequiredMessage
+            return
+        }
+        composeSubmitting = true
+        composeError = null
+        scope.launch {
+            try {
+                postRepository.createPost(text)
+                if (!disposed.get()) {
+                    composeText = null
+                    composeError = null
+                    composeSubmitting = false
+                    Toast.makeText(context, composePostedMessage, Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (!disposed.get()) {
+                    composeSubmitting = false
+                    composeError = if (e.status == 401) composeLoginRequiredMessage else e.toUserMessage()
+                }
+            } catch (_: IOException) {
+                if (!disposed.get()) {
+                    composeSubmitting = false
+                    composeError = composeFailedMessage
+                }
+            } catch (_: Exception) {
+                if (!disposed.get()) {
+                    composeSubmitting = false
+                    composeError = composeFailedMessage
+                }
+            }
         }
     }
 
@@ -1473,7 +1670,203 @@ private fun PlayerViewport(
                 trackColor = Color.Transparent,
             )
         }
+        val currentComposeText = composeText
+        if (currentComposeText != null) {
+            ComposePostDialog(
+                text = currentComposeText,
+                submitting = composeSubmitting,
+                error = composeError,
+                onTextChange = {
+                    composeText = it
+                    composeError = null
+                },
+                onSubmit = { submitComposePost() },
+                onDismiss = {
+                    if (!composeSubmitting) {
+                        composeText = null
+                        composeError = null
+                    }
+                },
+            )
+        }
     }
+}
+
+@Composable
+private fun VersionHistoryDialog(
+    versions: List<GameVersion>,
+    selectedVersionId: String?,
+    onSelectLatest: () -> Unit,
+    onSelectVersion: (GameVersion) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.arcade_versions_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                VersionRow(
+                    title = stringResource(R.string.arcade_versions_latest),
+                    changelog = null,
+                    createdAt = null,
+                    selected = selectedVersionId == null,
+                    onClick = onSelectLatest,
+                )
+                versions.forEach { version ->
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    val createdAt = remember(version.createdAt) {
+                        TimeFormat.relative(version.createdAt).takeIf { it.isNotBlank() }
+                    }
+                    VersionRow(
+                        title = stringResource(R.string.arcade_version_number, version.versionNumber),
+                        changelog = version.changelog?.trim()?.takeIf { it.isNotEmpty() },
+                        createdAt = createdAt,
+                        selected = selectedVersionId == version.id,
+                        onClick = { onSelectVersion(version) },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.arcade_versions_close))
+            }
+        },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    )
+}
+
+@Composable
+private fun VersionRow(
+    title: String,
+    changelog: String?,
+    createdAt: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                shape = FlaxiaInputShape,
+            )
+            .clickable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Text(
+                    text = stringResource(R.string.arcade_versions_current),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        if (!changelog.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = changelog,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!createdAt.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = createdAt,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComposePostDialog(
+    text: String,
+    submitting: Boolean,
+    error: String?,
+    onTextChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val canSubmit = PostText.isValid(text) && !submitting
+    AlertDialog(
+        onDismissRequest = { if (!submitting) onDismiss() },
+        title = {
+            Text(
+                text = stringResource(R.string.arcade_compose_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaInputShape,
+                    placeholder = { Text(stringResource(R.string.arcade_compose_hint)) },
+                    isError = text.length > PostText.MAX_LENGTH,
+                    maxLines = 8,
+                    enabled = !submitting,
+                )
+                Spacer(Modifier.height(6.dp))
+                CounterText(count = text.length, max = PostText.MAX_LENGTH)
+                if (error != null) {
+                    Spacer(Modifier.height(6.dp))
+                    InlineError(message = error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSubmit,
+                enabled = canSubmit,
+                shape = FlaxiaPillShape,
+            ) {
+                if (submitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
+                    Text(stringResource(R.string.arcade_compose_submit))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !submitting,
+            ) {
+                Text(stringResource(R.string.arcade_compose_cancel))
+            }
+        },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    )
 }
 
 @Composable

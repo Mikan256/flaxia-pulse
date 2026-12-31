@@ -19,3 +19,26 @@ data class TagPostsPage(
     val posts: List<Post> = emptyList(),
     val nextCursor: String? = null,
 )
+
+@Serializable
+data class TrendingTag(
+    val tag: String = "",
+    val count: Int = 0,
+    val percentage: Double = 0.0,
+)
+
+@Serializable
+data class SuggestedTag(
+    val tag: String = "",
+    val count: Int = 0,
+)
+
+@Serializable
+data class TrendingTagsResponse(
+    val tags: List<TrendingTag> = emptyList(),
+)
+
+@Serializable
+data class TagSuggestionsResponse(
+    val tags: List<SuggestedTag> = emptyList(),
+)

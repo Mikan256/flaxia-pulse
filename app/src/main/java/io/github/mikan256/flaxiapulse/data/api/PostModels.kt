@@ -11,6 +11,37 @@ data class Attachment(
     val position: Int = 0,
 )
 
+/**
+ * Playback anchor for a reply that doubles as a timed video comment.
+ * Field names are camelCase to match the upstream JSON (`media`, `media_anchor`).
+ */
+@Serializable
+data class MediaAnchor(
+    val attachmentKey: String = "",
+    val timeMs: Long = 0L,
+    val position: String = "danmaku",
+    val color: String? = null,
+)
+
+@Serializable
+data class MediaComment(
+    val id: String = "",
+    val timeMs: Long = 0L,
+    val text: String = "",
+    val position: String = "danmaku",
+    val color: String? = null,
+    val username: String = "",
+    val displayName: String? = null,
+    val mine: Boolean = false,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class MediaCommentsResponse(
+    val comments: List<MediaComment> = emptyList(),
+    val cursor: String? = null,
+)
+
 @Serializable
 data class ReactionSummary(
     val emoji: String = "",
@@ -80,6 +111,7 @@ data class Post(
     @SerialName("is_reloaded") val isReloaded: Boolean = false,
     @SerialName("is_bookmarked") val isBookmarked: Boolean = false,
     @SerialName("ai_indexed") val aiIndexed: Boolean? = null,
+    @SerialName("media_anchor") val mediaAnchor: MediaAnchor? = null,
 )
 
 @Serializable
@@ -137,6 +169,7 @@ data class ReplyCommitRequest(
     val text: String,
     @Serializable(with = HashtagsSerializer::class) val hashtags: List<String>,
     val gifKey: String? = null,
+    val media: MediaAnchor? = null,
 )
 
 @Serializable
@@ -217,4 +250,18 @@ data class SavedPostsPage(
 @Serializable
 data class ScheduledPostsResponse(
     val posts: List<Post> = emptyList(),
+)
+
+@Serializable
+data class GameVersion(
+    val id: String = "",
+    val versionNumber: Int = 0,
+    val changelog: String? = null,
+    val thumbnailKey: String? = null,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class GameVersionsResponse(
+    val versions: List<GameVersion> = emptyList(),
 )

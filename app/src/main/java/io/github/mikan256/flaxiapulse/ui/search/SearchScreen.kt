@@ -2,8 +2,10 @@ package io.github.mikan256.flaxiapulse.ui.search
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,11 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -38,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +72,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.Attachment
 import io.github.mikan256.flaxiapulse.data.api.Post
+import io.github.mikan256.flaxiapulse.data.api.SuggestedTag
+import io.github.mikan256.flaxiapulse.data.api.TrendingTag
 import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.components.CounterText
@@ -81,6 +90,7 @@ import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.ui.components.UserIdentityRow
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -199,6 +209,25 @@ fun SearchScreen(
                     Text(stringResource(R.string.search_action))
                 }
             }
+            if (uiState.selectedTab == SearchTab.TAGS &&
+                uiState.query.isNotBlank() &&
+                uiState.suggestedTags.isNotEmpty()
+            ) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(uiState.suggestedTags, key = { it.tag }) { suggestion ->
+                        TagSuggestionChip(
+                            suggestion = suggestion,
+                            onClick = { viewModel.onTagSelected(suggestion.tag) },
+                        )
+                    }
+                }
+            }
             PillTabRow(
                 labels = SearchTab.entries.map { stringResource(it.labelRes()) },
                 selectedIndex = uiState.selectedTab.ordinal,
@@ -217,6 +246,13 @@ fun SearchScreen(
                         message = error,
                         onRetry = viewModel::search,
                     )
+                    uiState.selectedTab == SearchTab.TAGS &&
+                        !uiState.hasSearched &&
+                        uiState.query.isBlank() -> TagTrendingPanel(
+                            uiState = uiState,
+                            onTagClick = viewModel::onTagSelected,
+                            onRetry = { viewModel.loadTrendingTags(force = true) },
+                        )
                     !uiState.hasSearched -> SearchHint(tab = uiState.selectedTab)
                     else -> when (uiState.selectedTab) {
                         SearchTab.POSTS -> PostsTab(
@@ -460,7 +496,7 @@ private fun UserRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .clickable(onClick = onClick, role = Role.Button)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -506,6 +542,150 @@ private fun UserRow(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun TagSuggestionChip(
+    suggestion: SuggestedTag,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = FlaxiaPillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.clickable(onClick = onClick, role = Role.Button),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "#${suggestion.tag}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (suggestion.count > 0) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = suggestion.count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagTrendingPanel(
+    uiState: SearchUiState,
+    onTagClick: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.search_trending_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        when {
+            uiState.isLoadingTrending && uiState.trendingTags.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            uiState.trendingError != null && uiState.trendingTags.isEmpty() -> {
+                Text(
+                    text = stringResource(R.string.search_trending_error),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = onRetry) {
+                    Text(stringResource(R.string.action_retry))
+                }
+            }
+            uiState.trendingTags.isEmpty() -> {
+                Text(
+                    text = stringResource(R.string.search_trending_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            else -> {
+                if (uiState.trendingError != null) {
+                    Text(
+                        text = stringResource(R.string.search_trending_error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                uiState.trendingTags.forEach { tag ->
+                    TagTrendingRow(tag = tag, onClick = { onTagClick(tag.tag) })
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun TagTrendingRow(
+    tag: TrendingTag,
+    onClick: () -> Unit,
+) {
+    val percentage = remember(tag.percentage) {
+        String.format(Locale.getDefault(), "%.1f%%", tag.percentage)
+    }
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick, role = Role.Button)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "#${tag.tag}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.search_tag_trending_meta, tag.count, percentage),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

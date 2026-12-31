@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -183,17 +184,23 @@ private fun NotificationRow(
         0
     }
     val actionText = when (notification.type.lowercase()) {
-        "reply" -> "が返信しました"
-        "fresh" -> "がFreshしました"
-        "reload" -> "がReloadしました"
-        "mention" -> "がメンションしました"
-        "quote" -> "が引用しました"
-        "follow" -> "がフォローしました"
-        else -> "が反応しました"
+        "reply" -> stringResource(R.string.notification_action_reply)
+        "fresh" -> stringResource(R.string.notification_action_fresh)
+        "reload" -> stringResource(R.string.notification_action_reload)
+        "mention" -> stringResource(R.string.notification_action_mention)
+        "quote" -> stringResource(R.string.notification_action_quote)
+        "follow" -> stringResource(R.string.notification_action_follow)
+        "poll_ended" -> stringResource(R.string.notification_action_poll_ended)
+        else -> stringResource(R.string.notification_action_default)
     }
     val displayName = primary?.displayName?.takeIf { it.isNotBlank() }
         ?: primary?.username?.takeIf { it.isNotBlank() }
-        ?: "ユーザー"
+        ?: stringResource(R.string.notification_actor_unknown)
+    val extraCountText = if (extraCount > 0) {
+        stringResource(R.string.notification_extra_count_format, extraCount)
+    } else {
+        null
+    }
     val username = primary?.username.orEmpty()
     val actorNameColor = parseNameColor(primary?.nameColor)
     val surfaceColor = MaterialTheme.colorScheme.onSurface
@@ -210,7 +217,7 @@ private fun NotificationRow(
                     Color.Transparent
                 },
             )
-            .clickable(enabled = notification.postId != null) {
+            .clickable(enabled = notification.postId != null, role = Role.Button) {
                 notification.postId?.let(onClick)
             }
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -241,8 +248,9 @@ private fun NotificationRow(
                         }
                     }
                     append(actionText)
-                    if (extraCount > 0) {
-                        append(" ほか${extraCount}人")
+                    if (extraCountText != null) {
+                        append(" ")
+                        append(extraCountText)
                     }
                 },
                 style = MaterialTheme.typography.bodyMedium,

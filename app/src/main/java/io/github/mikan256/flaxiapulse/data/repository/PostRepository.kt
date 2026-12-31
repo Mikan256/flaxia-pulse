@@ -8,6 +8,8 @@ import io.github.mikan256.flaxiapulse.data.api.CommitPostRequest
 import io.github.mikan256.flaxiapulse.data.api.CreatePostResponse
 import io.github.mikan256.flaxiapulse.data.api.FlaxiaApi
 import io.github.mikan256.flaxiapulse.data.api.FreshResponse
+import io.github.mikan256.flaxiapulse.data.api.MediaAnchor
+import io.github.mikan256.flaxiapulse.data.api.MediaCommentsResponse
 import io.github.mikan256.flaxiapulse.data.api.PollVoteResponse
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.PostPage
@@ -29,6 +31,7 @@ import io.github.mikan256.flaxiapulse.data.api.deletePost
 import io.github.mikan256.flaxiapulse.data.api.finalizeChunkedUpload
 import io.github.mikan256.flaxiapulse.data.api.getBookmarks
 import io.github.mikan256.flaxiapulse.data.api.getFreshs
+import io.github.mikan256.flaxiapulse.data.api.getMediaComments
 import io.github.mikan256.flaxiapulse.data.api.getPost
 import io.github.mikan256.flaxiapulse.data.api.getPosts
 import io.github.mikan256.flaxiapulse.data.api.getScheduledPosts
@@ -75,6 +78,19 @@ class PostRepository(
 
     suspend fun getThread(id: String): ThreadResponse = api.getThread(id)
 
+    /** Public optional-auth feed of anchored replies for one video attachment. */
+    suspend fun getMediaComments(
+        postId: String,
+        attachmentKey: String,
+        after: String? = null,
+        limit: Int = 500,
+    ): MediaCommentsResponse = api.getMediaComments(
+        postId = postId,
+        key = attachmentKey,
+        after = after,
+        limit = limit,
+    )
+
     suspend fun createPost(text: String): CreatePostResponse =
         authedCall(authManager) { api.createPost(text) }
 
@@ -84,7 +100,10 @@ class PostRepository(
         text: String,
         hashtags: List<String>,
         gifKey: String? = null,
-    ): ReplyCommitResponse = authedCall(authManager) { api.createReply(postId, replyId, text, hashtags, gifKey) }
+        media: MediaAnchor? = null,
+    ): ReplyCommitResponse = authedCall(authManager) {
+        api.createReply(postId, replyId, text, hashtags, gifKey, media)
+    }
 
     suspend fun toggleFresh(id: String): FreshResponse =
         authedCall(authManager) { api.toggleFresh(id) }

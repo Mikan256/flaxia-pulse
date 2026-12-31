@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -514,12 +515,11 @@ internal fun StampPickerContent(
                     val imageUrl = MediaUrls.resolveUrl(stamp.url)
                         ?.takeIf { isHttpUrl(it) }
                     if (name.isBlank() || imageUrl == null) continue
-                    val description = stringResource(R.string.content_stamp, name)
                     Column(
                         modifier = Modifier
                             .width(60.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onPick(stamp) }
+                            .clickable(role = Role.Button) { onPick(stamp) }
                             .padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -532,7 +532,7 @@ internal fun StampPickerContent(
                             Box(contentAlignment = Alignment.Center) {
                                 AsyncImage(
                                     model = imageUrl,
-                                    contentDescription = description,
+                                    contentDescription = null,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
                                         .size(36.dp)
