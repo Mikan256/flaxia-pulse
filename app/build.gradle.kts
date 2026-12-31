@@ -11,8 +11,13 @@ fun releaseSigningProperty(name: String): String? =
         ?: System.getenv(name)?.takeIf { it.isNotBlank() }
 
 val releaseKeystoreFile = releaseSigningProperty("RELEASE_KEYSTORE_PATH")
-    ?.let { rootProject.file(it) }
+    ?.let { raw -> File(raw).let { if (it.isAbsolute) it else rootProject.file(raw) } }
     ?.takeIf { it.isFile }
+val appVersionName = (project.findProperty("appVersionName") as String?)
+    ?.takeIf { it.isNotBlank() }
+    ?: "0.1.0"
+val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+
 val releaseKeystorePassword = releaseSigningProperty("RELEASE_KEYSTORE_PASSWORD")
 val releaseKeyAlias = releaseSigningProperty("RELEASE_KEY_ALIAS")
 val releaseKeyPassword = releaseSigningProperty("RELEASE_KEY_PASSWORD")
@@ -30,8 +35,8 @@ android {
         applicationId = "io.github.mikan256.flaxiapulse"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

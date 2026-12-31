@@ -76,8 +76,8 @@ Flaxia（<https://flaxia.app/>）の公開 REST API を利用し、タイムラ�
 | アーキテクチャ | ViewModel + StateFlow、単一モジュール `app` |
 | ビルド | Android Gradle Plugin 9.5.3 / Gradle 9.9.4（Gradle Wrapper） |
 | SDK | minSdk 26、compileSdk（minor 1）/ targetSdk 37 |
-| リリース | R8 有効（`isMinifyEnabled` / `isShrinkResources`）。環境変数または Gradle プロパティ（`RELEASE_KEYSTORE_PATH` / `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD`）が揃う場合のみ署名し、未設定時は署名なし APK を出力 |
-| CI | GitHub Actions（`.github/workflows/android.yml`: `main` への push / pull_request と `workflow_dispatch`、JDK 21、Android SDK Platform 37.1 / Build-Tools 37.0.0、`testDebugUnitTest assembleDebug assembleRelease lintDebug`、テスト / Lint / APK レポートを成果物アップロード）。Dependabot（`.github/dependabot.yml`: 週次 gradle / github-actions、最大 5 PR、グループ化、自動マージなし） |
+| リリース | R8 有効（`isMinifyEnabled` / `isShrinkResources`）。環境変数または Gradle プロパティ（`RELEASE_KEYSTORE_PATH` / `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD`）が揃う場合のみ署名し、未設定時は署名なし APK を出力。バージョンは Gradle プロパティ `appVersionName`（既定 `0.1.0`）/ `appVersionCode`（既定 `1`）で上書き可能 |
+| CI | GitHub Actions（`.github/workflows/android.yml`: `main` への push / pull_request と `workflow_dispatch`、JDK 21、Android SDK Platform 37.1 / Build-Tools 37.0.0、`testDebugUnitTest assembleDebug assembleRelease lintDebug`、テスト / Lint / APK レポートを成果物アップロード）。`v*` タグ push / `workflow_dispatch` の `.github/workflows/release.yml`: テスト / Lint / リリースビルド後に GitHub Release へ `FlaxiaPulse-vX.Y.Z.apk` を公開。Dependabot（`.github/dependabot.yml`: 週次 gradle / github-actions、最大 5 PR、グループ化、自動マージなし） |
 | パッケージ名 | `io.github.mikan256.flaxiapulse` |
 | 権限 | `INTERNET` / `POST_NOTIFICATIONS` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `WAKE_LOCK`（ストレージ権限なし） |
 
@@ -100,6 +100,9 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 # リリース APK をビルド（R8 有効。署名設定がなければ unsigned APK）
 ./gradlew assembleRelease
 
+# バージョンを上書きしてビルド（既定は versionName 0.1.0 / versionCode 1）
+./gradlew assembleRelease -PappVersionName=0.1.0 -PappVersionCode=1
+
 # 接続済みの実機 / エミュレータへインストール
 ./gradlew installDebug
 ```
@@ -115,12 +118,32 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 
 | 名前 | 内容 |
 |---|---|
-| `RELEASE_KEYSTORE_PATH` | キーストアファイルのパス（プロジェクトルート基準） |
+| `RELEASE_KEYSTORE_PATH` | キーストアファイルのパス（絶対パスまたはプロジェクトルート基準） |
 | `RELEASE_KEYSTORE_PASSWORD` | キーストアのパスワード |
 | `RELEASE_KEY_ALIAS` | 署名鍵のエイリアス |
 | `RELEASE_KEY_PASSWORD` | 署名鍵のパスワード |
 
 いずれかが未設定 / 空の場合やキーストアが見つからない場合は署名設定を作らず、unsigned APK を出力します。キーストア・パスワード・秘密鍵はリポジトリにコミットせず、ローカル環境変数や CI の Secrets など安全な場所で渡してください（`.gitignore` で keystore 等を除外済み）。
+
+### リリース（GitHub Actions）
+
+`.github/workflows/release.yml` は次のトリガーで実行されます。
+
+- `v*` タグの push（例: `v0.1.0`）
+- 既存タグを指定する手動実行（`workflow_dispatch` の必須入力 `tag`、例: `v0.1.0`）
+
+`testDebugUnitTest` / `lintDebug` / `assembleRelease` を実行し、`FlaxiaPulse-vX.Y.Z.apk` を成果物および GitHub Release（タイトル `Flaxia Pulse vX.Y.Z`、自動生成ノート付き）へアップロードします。再実行時は既存 Release へ APK を上書き（`--clobber`）します。バージョンはタグから `v` を除いた文字列を `-PappVersionName` に、`GITHUB_RUN_NUMBER` を `-PappVersionCode` に渡します（workflow 実行ごとに増加するため単調増加。同一 run の再実行では同じ versionCode になります）。
+
+リポジトリの Secrets に以下を設定すると署名済み `app-release.apk` が生成されます（未設定時はログに「Signing secrets not configured; building unsigned release」と表示し、署名なし APK にフォールバックします。署名なし APK は端末にインストールできません）。
+
+| Secret 名 | 内容 |
+|---|---|
+| `RELEASE_KEYSTORE_BASE64` | リリースキーストアの base64 文字列（`base64 -w0 release.keystore` などで生成） |
+| `RELEASE_KEYSTORE_PASSWORD` | キーストアのパスワード |
+| `RELEASE_KEY_ALIAS` | 署名鍵のエイリアス |
+| `RELEASE_KEY_PASSWORD` | 署名鍵のパスワード |
+
+ワークフローはデコードしたキーストアを `$RUNNER_TEMP` に `0600` 相当で一時展開し、`RELEASE_KEYSTORE_PATH` に絶対パスを渡してビルド後に削除します。秘密情報の値はログに出力しません。ローカルの環境変数 / Gradle プロパティによる署名手順は上記のとおり変更ありません。
 
 ### CI / 静的チェック
 
@@ -130,7 +153,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 ./gradlew testDebugUnitTest assembleDebug assembleRelease lintDebug --stacktrace
 ```
 
-テストレポート・Lint レポート・デバッグ / リリース APK は失敗時も含めて成果物としてアップロードされます（保持 7 日）。`.github/dependabot.yml` は gradle と github-actions を週次（最大 5 PR、グループ化、自動マージなし）で更新チェックします。
+テストレポート・Lint レポート・デバッグ / リリース APK は失敗時も含めて成果物としてアップロードされます（保持 7 日）。`.github/workflows/android.yml` は変更されていません。`.github/dependabot.yml` は gradle と github-actions を週次（最大 5 PR、グループ化、自動マージなし）で更新チェックします。
 
 その他の確認コマンド:
 
@@ -327,6 +350,7 @@ flaxia-pulse/
 │       └── test/java/io/github/mikan256/flaxiapulse/  # JVM 単体テスト群（モデル・PKCE・ユーティリティ・BIP39 / SRP・Vault 暗号 / 有効化 / ローテーション・推薦数学・予約投稿・再スケジュール・マルチプレイ・ゲームローダープロキシ・Crowd 最小ブートストラップ・アップロード・上流整合モデル / メディアアンカー整形等）
 ├── .github/
 │   ├── workflows/android.yml                 # CI（testDebugUnitTest / assembleDebug / assembleRelease / lintDebug、成果物アップロード）
+│   ├── workflows/release.yml                 # Release（v* タグ / workflow_dispatch でテスト・Lint・署名付き / 署名なしリリース APK を GitHub Release へ公開）
 │   └── dependabot.yml                        # 週次 gradle / github-actions 更新（グループ化、自動マージなし）
 ├── docs/
 │   ├── PLAN.md
