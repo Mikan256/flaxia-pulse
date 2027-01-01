@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -50,6 +51,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +68,7 @@ import io.github.mikan256.flaxiapulse.data.api.ReportCategories
 import io.github.mikan256.flaxiapulse.data.api.ReportRequest
 import io.github.mikan256.flaxiapulse.data.api.Stamp
 import io.github.mikan256.flaxiapulse.data.api.toUserMessage
+import io.github.mikan256.flaxiapulse.util.LinkEmbed
 import io.github.mikan256.flaxiapulse.util.LinkText
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import java.io.IOException
@@ -76,6 +79,11 @@ private const val LINK_PREVIEW_CACHE_MAX = 100
 private const val STAMP_CACHE_TTL_MS = 5 * 60 * 1000L
 private const val MAX_DMCA_DESCRIPTION_LENGTH = 2000
 private val EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+
+private val LinkPreviewCardShape = RoundedCornerShape(12.dp)
+private val LinkPreviewMediaTopShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+private const val LINK_PREVIEW_IMAGE_RATIO = 1.914f
+private const val LINK_PREVIEW_FALLBACK_RATIO = 4f
 
 private object LinkPreviewCache {
     private val entries = LinkedHashMap<String, LinkPreview>()
@@ -189,47 +197,56 @@ internal fun PostLinkPreview(
     }
     val current = preview ?: return
     val targetUrl = current.url.trim().ifBlank { url }
-    val imageUrl = current.image.trim().takeIf { isHttpUrl(it) }
+    val embed = remember(targetUrl, url) {
+        LinkEmbed.parse(targetUrl) ?: LinkEmbed.parse(url)
+    }
+    val previewImage = current.image.trim().takeIf { isHttpUrl(it) }
+    val artworkUrl = previewImage ?: embed?.thumbnailUrl
     val siteLabel = current.siteName.trim().ifBlank { LinkText.hostLabel(url).orEmpty() }
     val title = current.title.trim()
     val description = current.description.trim()
     val previewImageDescription = stringResource(R.string.post_link_preview_image)
+
     Spacer(Modifier.height(12.dp))
     Surface(
-        onClick = { openExternalUrl(context, targetUrl) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 76.dp, max = 168.dp),
-        shape = FlaxiaInputShape,
+        modifier = Modifier.fillMaxWidth(),
+        shape = LinkPreviewCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (imageUrl != null) {
-                AsyncImage(
-                    model = imageUrl,
-                    contentDescription = previewImageDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer),
+        Column(modifier = Modifier.clip(LinkPreviewCardShape)) {
+            if (embed != null) {
+                LinkEmbedPlayer(
+                    embed = embed,
+                    thumbnailUrl = artworkUrl,
+                    shape = LinkPreviewMediaTopShape,
                 )
-                Spacer(Modifier.width(12.dp))
+            } else {
+                LinkPreviewBanner(
+                    imageUrl = artworkUrl,
+                    imageDescription = previewImageDescription,
+                    onClick = { openExternalUrl(context, targetUrl) },
+                )
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { openExternalUrl(context, targetUrl) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (siteLabel.isNotBlank()) {
                     Text(
-                        text = siteLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = 0.6.sp,
+                        text = siteLabel.lowercase(),
+                        style = MaterialTheme.typography.labelMedium
+                            .copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -237,8 +254,11 @@ internal fun PostLinkPreview(
                 if (title.isNotBlank()) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                        ),
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -247,13 +267,51 @@ internal fun PostLinkPreview(
                 if (description.isNotBlank()) {
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LinkPreviewBanner(
+    imageUrl: String?,
+    imageDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        if (imageUrl != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(LINK_PREVIEW_IMAGE_RATIO),
+            ) {
+                LinkPreviewFallbackArtwork(modifier = Modifier.matchParentSize())
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = imageDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        } else {
+            LinkPreviewFallbackArtwork(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(LINK_PREVIEW_FALLBACK_RATIO),
+            )
         }
     }
 }

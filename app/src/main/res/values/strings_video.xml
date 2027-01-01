@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_timeline_seek_hint">再生位置バー。タップするとその位置へ移動します</string>
+    <string name="video_comment_jump_to_time">%1$s にジャンプ</string>
+    <string name="video_time_use_current">現在位置を入力</string>
+    <string name="video_comments_show">コメント表示</string>
+    <string name="video_comments_hide">コメント非表示</string>
+</resources>

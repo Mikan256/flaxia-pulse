@@ -16,16 +16,19 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -44,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +59,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
 import io.github.mikan256.flaxiapulse.R
 import io.github.mikan256.flaxiapulse.data.api.MediaComment
+import io.github.mikan256.flaxiapulse.ui.components.video.VideoSeekController
+import io.github.mikan256.flaxiapulse.ui.components.video.VideoTimelineBar
+import io.github.mikan256.flaxiapulse.ui.components.video.VideoTimestampChip
+import io.github.mikan256.flaxiapulse.ui.components.video.VideoTimelineMarker
+import io.github.mikan256.flaxiapulse.ui.components.video.VideoTimelineMath
+import io.github.mikan256.flaxiapulse.ui.components.video.rememberVideoSeekController
+import io.github.mikan256.flaxiapulse.ui.components.video.videoAnchorColor
 import io.github.mikan256.flaxiapulse.util.MediaAnchorFormat
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -73,27 +85,34 @@ internal fun VideoEmbed(
     attachmentKey: String,
     videoUrl: String,
     modifier: Modifier = Modifier,
+    mediaComments: List<MediaComment>? = null,
+    seekController: VideoSeekController? = null,
 ) {
     val context = LocalContext.current
     val container = remember(context) {
         (context.applicationContext as FlaxiaPulseApp).container
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    var comments by remember(postId, attachmentKey) {
+    var internalComments by remember(postId, attachmentKey) {
         mutableStateOf<List<MediaComment>>(emptyList())
     }
-    LaunchedEffect(postId, attachmentKey) {
+    LaunchedEffect(postId, attachmentKey, mediaComments != null) {
+        if (mediaComments != null) return@LaunchedEffect
         if (postId.isBlank() || attachmentKey.isBlank()) return@LaunchedEffect
         try {
-            comments = container.postRepository
+            internalComments = container.postRepository
                 .getMediaComments(postId, attachmentKey)
                 .comments
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            comments = emptyList()
+            internalComments = emptyList()
         }
     }
+    val comments = mediaComments ?: internalComments
+    val rememberedSeekController = rememberVideoSeekController()
+    val activeSeekController = seekController ?: rememberedSeekController
+    var overlayVisible by remember(postId, attachmentKey) { mutableStateOf(true) }
 
     var videoView by remember { mutableStateOf<VideoView?>(null) }
     var isPrepared by remember(videoUrl) { mutableStateOf(false) }
@@ -102,6 +121,7 @@ internal fun VideoEmbed(
     var startWhenReady by remember(videoUrl) { mutableStateOf(false) }
     var positionMs by remember(videoUrl) { mutableStateOf(0L) }
     var durationMs by remember(videoUrl) { mutableStateOf(0L) }
+    var pendingSeekMs by remember(videoUrl) { mutableStateOf<Long?>(null) }
 
     val playLabel = stringResource(R.string.video_play)
     val pauseLabel = stringResource(R.string.video_pause)
@@ -138,6 +158,31 @@ internal fun VideoEmbed(
         }
     }
 
+    fun seekTo(timeMs: Long, autoplay: Boolean) {
+        val target = VideoTimelineMath.clampSeekTime(timeMs, durationMs)
+        positionMs = target
+        activeSeekController.positionMs = target
+        val view = videoView
+        if (view == null || !isPrepared) {
+            pendingSeekMs = target
+            if (autoplay) startWhenReady = true
+            return
+        }
+        val seekSucceeded = runCatching { view.seekTo(target.toInt()) }.isSuccess
+        if (!seekSucceeded) {
+            isError = true
+            return
+        }
+        if (autoplay) {
+            val started = runCatching { view.start() }.isSuccess
+            if (started) {
+                isPlaying = true
+            } else {
+                isError = true
+            }
+        }
+    }
+
     DisposableEffect(lifecycleOwner, videoUrl) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
@@ -167,8 +212,32 @@ internal fun VideoEmbed(
                 val duration = runCatching { view.duration.toLong() }
                     .getOrDefault(durationMs)
                 if (duration > 0L) durationMs = duration
+                activeSeekController.positionMs = positionMs
             }
             delay(MEDIA_POLL_INTERVAL_MS)
+        }
+    }
+
+    val seekRequest = activeSeekController.seekRequest
+    LaunchedEffect(seekRequest?.sequence, seekRequest?.attachmentKey, isPrepared, videoUrl) {
+        val request = seekRequest ?: return@LaunchedEffect
+        if (request.attachmentKey != null && request.attachmentKey != attachmentKey) {
+            return@LaunchedEffect
+        }
+        seekTo(request.timeMs, request.autoplay)
+    }
+
+    val progress = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val timelineMarkers = remember(comments, durationMs) {
+        comments.map { comment ->
+            VideoTimelineMarker(
+                timeMs = comment.timeMs,
+                color = videoAnchorColor(comment.color),
+            )
         }
     }
 
@@ -189,6 +258,12 @@ internal fun VideoEmbed(
                                 isPrepared = true
                                 isError = false
                                 durationMs = mp.duration.coerceAtLeast(0).toLong()
+                                pendingSeekMs?.let { target ->
+                                    runCatching { view.seekTo(target.toInt()) }
+                                    positionMs = target
+                                    activeSeekController.positionMs = target
+                                    pendingSeekMs = null
+                                }
                                 if (startWhenReady) {
                                     startWhenReady = false
                                     val started = runCatching { view.start() }.isSuccess
@@ -220,28 +295,6 @@ internal fun VideoEmbed(
                     },
                 )
             }
-        }
-        if (!isError) {
-            VideoCommentsOverlay(
-                comments = comments,
-                positionMs = positionMs,
-                visible = isPlaying,
-                modifier = Modifier.matchParentSize(),
-            )
-            val progress = if (durationMs > 0L) {
-                (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(3.dp),
-                color = Color.White,
-                trackColor = Color.White.copy(alpha = 0.25f),
-            )
         }
         Box(
             modifier = Modifier
@@ -295,6 +348,123 @@ internal fun VideoEmbed(
                 }
             }
         }
+        if (!isError) {
+            if (overlayVisible) {
+                VideoCommentsOverlay(
+                    comments = comments,
+                    positionMs = positionMs,
+                    visible = isPlaying,
+                    onSeekComment = { timeMs -> seekTo(timeMs, true) },
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            VideoPlayerControls(
+                progress = progress,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                isPlaying = isPlaying,
+                hasComments = comments.isNotEmpty(),
+                overlayVisible = overlayVisible,
+                markers = timelineMarkers,
+                playbackLabel = playbackLabel,
+                onTogglePlayback = togglePlayback,
+                onSeek = { timeMs -> seekTo(timeMs, isPlaying) },
+                onToggleOverlay = { overlayVisible = !overlayVisible },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoPlayerControls(
+    progress: Float,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    hasComments: Boolean,
+    overlayVisible: Boolean,
+    markers: List<VideoTimelineMarker>,
+    playbackLabel: String,
+    onTogglePlayback: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleOverlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentTime = remember(positionMs) { MediaAnchorFormat.formatMediaTime(positionMs) }
+    val durationTime = remember(durationMs) { MediaAnchorFormat.formatMediaTime(durationMs) }
+    val showCommentsLabel = stringResource(R.string.video_comments_show)
+    val hideCommentsLabel = stringResource(R.string.video_comments_hide)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.42f),
+                        Color.Black.copy(alpha = 0.78f),
+                    ),
+                ),
+            )
+            .padding(start = 6.dp, end = 8.dp, bottom = 5.dp, top = 20.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onTogglePlayback,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                    ),
+                    contentDescription = playbackLabel,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Text(
+                text = currentTime,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = Color.White,
+                maxLines = 1,
+            )
+            Text(
+                text = " / $durationTime",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = Color.White.copy(alpha = 0.72f),
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            if (hasComments) {
+                TextButton(
+                    onClick = onToggleOverlay,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp),
+                ) {
+                    Text(
+                        text = if (overlayVisible) hideCommentsLabel else showCommentsLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        VideoTimelineBar(
+            progress = progress,
+            durationMs = durationMs,
+            markers = markers,
+            onSeek = onSeek,
+        )
     }
 }
 
@@ -303,6 +473,7 @@ private fun VideoCommentsOverlay(
     comments: List<MediaComment>,
     positionMs: Long,
     visible: Boolean,
+    onSeekComment: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!visible || comments.isEmpty()) return
@@ -336,7 +507,9 @@ private fun VideoCommentsOverlay(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                for (comment in top) VideoCommentChip(comment)
+                for (comment in top) {
+                    VideoOverlayCommentChip(comment = comment, onSeek = onSeekComment)
+                }
             }
         }
         if (danmaku.isNotEmpty()) {
@@ -346,38 +519,58 @@ private fun VideoCommentsOverlay(
                     .padding(start = 10.dp, end = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                for (comment in danmaku) VideoCommentChip(comment)
+                for (comment in danmaku) {
+                    VideoOverlayCommentChip(comment = comment, onSeek = onSeekComment)
+                }
             }
         }
         if (bottom.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp, start = 10.dp, end = 10.dp),
+                    .padding(bottom = 68.dp, start = 10.dp, end = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                for (comment in bottom) VideoCommentChip(comment)
+                for (comment in bottom) {
+                    VideoOverlayCommentChip(comment = comment, onSeek = onSeekComment)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun VideoCommentChip(comment: MediaComment) {
-    val textColor = mediaAnchorColor(comment.color) ?: Color.White
+private fun VideoOverlayCommentChip(
+    comment: MediaComment,
+    onSeek: (Long) -> Unit,
+) {
+    val textColor = videoAnchorColor(comment.color) ?: Color.White
     Surface(
         shape = FlaxiaPillShape,
         color = Color.Black.copy(alpha = 0.58f),
     ) {
-        Text(
-            text = comment.text,
-            style = MaterialTheme.typography.labelSmall,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
+        Row(
+            modifier = Modifier.padding(start = 3.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            VideoTimestampChip(
+                timeMs = comment.timeMs,
+                onClick = { onSeek(comment.timeMs) },
+                color = comment.color,
+                inverted = true,
+                compact = true,
+            )
+            Text(
+                text = comment.text,
+                style = MaterialTheme.typography.labelSmall,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
     }
 }
 

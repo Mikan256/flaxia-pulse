@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,12 +53,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -82,15 +82,15 @@ import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
 import io.github.mikan256.flaxiapulse.ui.components.InlineError
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
-import io.github.mikan256.flaxiapulse.ui.components.MediaTimeBadge
-import io.github.mikan256.flaxiapulse.ui.components.PillTabRow
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
-import io.github.mikan256.flaxiapulse.ui.components.mediaAnchorColor
+import io.github.mikan256.flaxiapulse.ui.components.VideoEmbed
+import io.github.mikan256.flaxiapulse.ui.components.video.rememberVideoSeekController
 import io.github.mikan256.flaxiapulse.util.MediaAnchorFormat
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
 import io.github.mikan256.flaxiapulse.util.TimeFormat
 import io.github.mikan256.flaxiapulse.util.formatCount
+import kotlinx.coroutines.launch
 
 private val AttachmentMimeTypes = arrayOf(
     "image/*",
@@ -120,6 +120,10 @@ fun ThreadScreen(
     val rootPost = uiState.root
     val videoKeys = remember(rootPost?.attachments, rootPost?.gifKey) {
         videoKeysOf(rootPost)
+    }
+    val selectedVideoKey = uiState.videoComments.selectedKey ?: videoKeys.firstOrNull()
+    val selectedVideoUrl = remember(selectedVideoKey) {
+        selectedVideoKey?.let { MediaUrls.attachmentUrl("video", it) }
     }
     val isVideoCommentsOpen = uiState.videoComments.isOpen
     BackHandler(enabled = isVideoCommentsOpen) {
@@ -196,6 +200,8 @@ fun ThreadScreen(
                 VideoCommentsPanel(
                     state = uiState.videoComments,
                     videoKeys = videoKeys,
+                    postId = rootPost?.id.orEmpty(),
+                    videoUrl = selectedVideoUrl,
                     isLoggedIn = uiState.isLoggedIn,
                     onRefresh = viewModel::refreshVideoComments,
                     onSelectVideo = viewModel::selectVideoAttachment,
@@ -545,6 +551,8 @@ private fun videoKeysOf(post: Post?): List<String> {
 private fun VideoCommentsPanel(
     state: VideoCommentsUiState,
     videoKeys: List<String>,
+    postId: String,
+    videoUrl: String?,
     isLoggedIn: Boolean,
     onRefresh: () -> Unit,
     onSelectVideo: (String) -> Unit,
@@ -556,6 +564,27 @@ private fun VideoCommentsPanel(
     onLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val seekController = rememberVideoSeekController()
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var highlightedCommentId by remember(state.selectedKey) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.selectedKey) {
+        highlightedCommentId = null
+        seekController.positionMs = 0L
+        listState.scrollToItem(0)
+    }
+
+    val onSeekComment: (MediaComment) -> Unit = { comment ->
+        highlightedCommentId = comment.id
+        scope.launch { listState.animateScrollToItem(0) }
+        seekController.seekTo(
+            timeMs = comment.timeMs,
+            autoplay = true,
+            attachmentKey = state.selectedKey,
+        )
+    }
+
     Column(modifier = modifier) {
         if (videoKeys.size > 1) {
             FlowRow(
@@ -618,12 +647,42 @@ private fun VideoCommentsPanel(
                 .fillMaxWidth(),
         ) {
             val loadError = state.loadError
-            when {
-                state.isLoading && state.comments.isEmpty() -> {
-                    LoadingState(modifier = Modifier.fillMaxSize())
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
+                item(key = "video_player_${state.selectedKey.orEmpty()}") {
+                    val selectedKey = state.selectedKey
+                    if (
+                        postId.isNotBlank() &&
+                        !selectedKey.isNullOrBlank() &&
+                        !videoUrl.isNullOrBlank()
+                    ) {
+                        VideoEmbed(
+                            postId = postId,
+                            attachmentKey = selectedKey,
+                            videoUrl = videoUrl,
+                            mediaComments = state.comments,
+                            seekController = seekController,
+                            modifier = Modifier.padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = 4.dp,
+                            ),
+                        )
+                    }
                 }
-                loadError != null && state.comments.isEmpty() -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                when {
+                    state.isLoading && state.comments.isEmpty() -> {
+                        item(key = "video_comments_loading") {
+                            Box(modifier = Modifier.fillParentMaxSize()) {
+                                LoadingState(modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                    loadError != null && state.comments.isEmpty() -> {
                         item(key = "video_comments_initial_error") {
                             Box(modifier = Modifier.fillParentMaxSize()) {
                                 ErrorState(
@@ -633,9 +692,7 @@ private fun VideoCommentsPanel(
                             }
                         }
                     }
-                }
-                state.comments.isEmpty() -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    state.comments.isEmpty() -> {
                         item(key = "video_comments_empty") {
                             Box(modifier = Modifier.fillParentMaxSize()) {
                                 EmptyState(
@@ -644,12 +701,7 @@ private fun VideoCommentsPanel(
                             }
                         }
                     }
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                    ) {
+                    else -> {
                         if (loadError != null) {
                             item(key = "video_comments_error") {
                                 InlineError(
@@ -662,7 +714,11 @@ private fun VideoCommentsPanel(
                             }
                         }
                         items(state.comments, key = { it.id }) { comment ->
-                            VideoCommentRow(comment)
+                            VideoCommentRowCard(
+                                comment = comment,
+                                highlighted = comment.id == highlightedCommentId,
+                                onSeekTime = { onSeekComment(comment) },
+                            )
                         }
                     }
                 }
@@ -678,81 +734,10 @@ private fun VideoCommentsPanel(
             onColorChange = onColorChange,
             onSend = onSend,
             onLogin = onLogin,
+            onUseCurrentTime = {
+                onTimeChange(MediaAnchorFormat.formatMediaTime(seekController.positionMs))
+            },
         )
-    }
-}
-
-@Composable
-private fun VideoCommentRow(comment: MediaComment) {
-    val displayName = comment.displayName?.takeIf { it.isNotBlank() } ?: comment.username
-    val relativeTime = remember(comment.createdAt) { TimeFormat.relative(comment.createdAt) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MediaTimeBadge(
-                timeMs = comment.timeMs,
-                position = comment.position,
-                color = comment.color,
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (comment.mine) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = FlaxiaPillShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.thread_video_comments_mine),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = "@${comment.username}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (relativeTime.isNotBlank()) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = relativeTime,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = comment.text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -767,6 +752,7 @@ private fun VideoCommentComposer(
     onColorChange: (String?) -> Unit,
     onSend: () -> Unit,
     onLogin: () -> Unit,
+    onUseCurrentTime: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column(
@@ -795,6 +781,49 @@ private fun VideoCommentComposer(
                     }
                 }
             } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = onUseCurrentTime,
+                        enabled = !state.isSending,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.video_time_use_current),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = state.timeInput,
+                    onValueChange = onTimeChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaInputShape,
+                    label = {
+                        Text(stringResource(R.string.thread_video_comments_time_label))
+                    },
+                    enabled = !state.isSending,
+                    isError = state.timeError != null,
+                    singleLine = true,
+                    supportingText = {
+                        val timeError = state.timeError
+                        if (timeError != null) {
+                            InlineError(timeError)
+                        } else {
+                            Text(stringResource(R.string.thread_video_comments_time_hint))
+                        }
+                    },
+                )
+                VideoAnchorOptions(
+                    position = state.position,
+                    color = state.color,
+                    enabled = !state.isSending,
+                    onPositionChange = onPositionChange,
+                    onColorChange = onColorChange,
+                )
                 Row(verticalAlignment = Alignment.Bottom) {
                     OutlinedTextField(
                         value = state.text,
@@ -840,127 +869,15 @@ private fun VideoCommentComposer(
                         count = state.text.length,
                         max = MediaAnchorFormat.MAX_COMMENT_LENGTH,
                     )
-                    if (state.composeError != null) {
+                    val composeError = state.composeError
+                    if (composeError != null) {
                         Spacer(Modifier.width(8.dp))
-                        InlineError(state.composeError)
-                    }
-                }
-                OutlinedTextField(
-                    value = state.timeInput,
-                    onValueChange = onTimeChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = FlaxiaInputShape,
-                    label = {
-                        Text(stringResource(R.string.thread_video_comments_time_label))
-                    },
-                    enabled = !state.isSending,
-                    isError = state.timeError != null,
-                    singleLine = true,
-                    supportingText = {
-                        val timeError = state.timeError
-                        if (timeError != null) {
-                            InlineError(timeError)
-                        } else {
-                            Text(stringResource(R.string.thread_video_comments_time_hint))
-                        }
-                    },
-                )
-                Text(
-                    text = stringResource(R.string.thread_video_comments_position_label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 0.8.sp,
-                )
-                PillTabRow(
-                    labels = listOf(
-                        stringResource(R.string.thread_video_comments_position_danmaku),
-                        stringResource(R.string.thread_video_comments_position_top),
-                        stringResource(R.string.thread_video_comments_position_bottom),
-                    ),
-                    selectedIndex = MediaAnchorFormat.POSITIONS
-                        .indexOf(state.position)
-                        .coerceAtLeast(0),
-                    onSelect = { index ->
-                        MediaAnchorFormat.POSITIONS.getOrNull(index)?.let(onPositionChange)
-                    },
-                )
-                Text(
-                    text = stringResource(R.string.thread_video_comments_color_label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 0.8.sp,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val defaultSelected = state.color == null
-                    Surface(
-                        onClick = { onColorChange(null) },
-                        shape = FlaxiaPillShape,
-                        color = if (defaultSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (defaultSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            },
-                        ),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.thread_video_comments_color_default),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (defaultSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                    for (color in MediaAnchorFormat.COLORS) {
-                        val selected = state.color == color
-                        val label = colorDisplayName(color)
-                        Surface(
-                            onClick = { onColorChange(color) },
-                            shape = CircleShape,
-                            color = mediaAnchorColor(color) ?: Color.Gray,
-                            border = BorderStroke(
-                                if (selected) 3.dp else 1.dp,
-                                if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                },
-                            ),
-                            modifier = Modifier
-                                .size(34.dp)
-                                .semantics { contentDescription = label },
-                        ) {}
+                        InlineError(composeError)
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun colorDisplayName(color: String): String = when (color) {
-    MediaAnchorFormat.COLOR_WHITE -> stringResource(R.string.thread_video_comments_color_white)
-    MediaAnchorFormat.COLOR_RED -> stringResource(R.string.thread_video_comments_color_red)
-    MediaAnchorFormat.COLOR_ORANGE -> stringResource(R.string.thread_video_comments_color_orange)
-    MediaAnchorFormat.COLOR_YELLOW -> stringResource(R.string.thread_video_comments_color_yellow)
-    MediaAnchorFormat.COLOR_GREEN -> stringResource(R.string.thread_video_comments_color_green)
-    MediaAnchorFormat.COLOR_BLUE -> stringResource(R.string.thread_video_comments_color_blue)
-    MediaAnchorFormat.COLOR_PURPLE -> stringResource(R.string.thread_video_comments_color_purple)
-    MediaAnchorFormat.COLOR_PINK -> stringResource(R.string.thread_video_comments_color_pink)
-    MediaAnchorFormat.COLOR_GRAY -> stringResource(R.string.thread_video_comments_color_gray)
-    else -> color
 }
 
 @Composable

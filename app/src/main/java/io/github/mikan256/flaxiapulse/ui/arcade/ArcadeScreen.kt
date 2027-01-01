@@ -1,5 +1,7 @@
 package io.github.mikan256.flaxiapulse.ui.arcade
 
+import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -9,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,13 +19,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
@@ -56,11 +63,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -97,6 +108,7 @@ import kotlinx.coroutines.launch
 private val TOP_SWIPE_ZONE_HEIGHT = 76.dp
 private val BOTTOM_SWIPE_ZONE_HEIGHT = 84.dp
 private val BOTTOM_SCRIM_HEIGHT = 190.dp
+private val COMPACT_VERTICAL_HEIGHT_THRESHOLD = 520.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -383,6 +395,13 @@ private fun ArcadeGamePage(
     val effectiveId = effectiveGameId(game)
     val canOpen = effectiveId.isNotBlank()
     var showShareDialog by remember { mutableStateOf(false) }
+    var shareImageFile by remember { mutableStateOf<java.io.File?>(null) }
+    var captureBusy by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
+    var playerWindowRect by remember { mutableStateOf<android.graphics.Rect?>(null) }
+    val shareContext = LocalContext.current
+    val shareScope = rememberCoroutineScope()
+    val capturingToast = stringResource(R.string.arcade_share_capturing)
     val thumbnailUrl = remember(game.thumbnailKey) { MediaUrls.thumbnailUrl(game.thumbnailKey) }
     val playLabel = stringResource(R.string.arcade_play)
     val shareLabel = stringResource(R.string.arcade_share)
@@ -408,7 +427,63 @@ private fun ArcadeGamePage(
         game.type?.trim()?.takeIf { it.isNotEmpty() }?.uppercase()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val onShareArcade: () -> Unit = {
+        if (!captureBusy) {
+            captureBusy = true
+            capturing = true
+            Toast.makeText(shareContext, capturingToast, Toast.LENGTH_SHORT).show()
+            shareScope.launch {
+                // Let the overlay chrome disappear and a frame be drawn before PixelCopy.
+                kotlinx.coroutines.delay(280)
+                val activity = shareContext.findArcadeActivity()
+                val window = activity?.window
+                val rect = playerWindowRect
+                val file = if (window != null && rect != null && rect.width() > 0 && rect.height() > 0) {
+                    ArcadeShareCapture.captureAndBuildCard(
+                        context = shareContext,
+                        window = window,
+                        sourceRect = rect,
+                        title = game.title,
+                        username = game.username,
+                        gameId = effectiveId,
+                    )
+                } else {
+                    null
+                }
+                shareImageFile = file
+                capturing = false
+                captureBusy = false
+                showShareDialog = true
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                val b = coordinates.boundsInWindow()
+                playerWindowRect = android.graphics.Rect(
+                    b.left.toInt(),
+                    b.top.toInt(),
+                    b.right.toInt(),
+                    b.bottom.toInt(),
+                )
+            },
+    ) {
+        val configuration = LocalConfiguration.current
+        val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val compactHeight = isLandscape || maxHeight < COMPACT_VERTICAL_HEIGHT_THRESHOLD
+        val topSwipeZoneHeight = if (compactHeight) 58.dp else TOP_SWIPE_ZONE_HEIGHT
+        val bottomSwipeZoneHeight = if (compactHeight) 68.dp else BOTTOM_SWIPE_ZONE_HEIGHT
+        val bottomScrimHeight = if (compactHeight) 150.dp else BOTTOM_SCRIM_HEIGHT
+        val infoStartPadding = if (compactHeight) 16.dp else 20.dp
+        val infoBottomPadding = if (compactHeight) 12.dp else 20.dp
+        val infoEndPadding = if (isLandscape) 12.dp else 84.dp
+        val railEndPadding = if (compactHeight) 8.dp else 12.dp
+        val railSpacing = if (compactHeight) 8.dp else 14.dp
+        val railMaxHeight = maxHeight - if (compactHeight) 8.dp else 16.dp
+
         // ---- Media: live inline player for the settled page, thumbnail otherwise ----
         if (isActive && playerState != null && canOpen) {
             GamePlayerWebContent(
@@ -426,7 +501,7 @@ private fun ArcadeGamePage(
             )
         }
 
-        if (!isFullscreen) {
+        if (!isFullscreen && !capturing) {
             // ---- Top edge swipe zone (the center WebView is never covered) ----
             ArcadeSwipeScrim(
                 onNext = onSwipeNext,
@@ -434,7 +509,7 @@ private fun ArcadeGamePage(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(TOP_SWIPE_ZONE_HEIGHT)
+                    .height(topSwipeZoneHeight)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -460,7 +535,7 @@ private fun ArcadeGamePage(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(BOTTOM_SCRIM_HEIGHT)
+                    .height(bottomScrimHeight)
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
@@ -479,18 +554,22 @@ private fun ArcadeGamePage(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(BOTTOM_SWIPE_ZONE_HEIGHT),
+                    .height(bottomSwipeZoneHeight),
             )
 
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 84.dp, bottom = 20.dp),
+                        .fillMaxWidth(if (isLandscape) 0.68f else 1f)
+                        .padding(
+                            start = infoStartPadding,
+                            end = infoEndPadding,
+                            bottom = infoBottomPadding,
+                        ),
                 ) {
                     if (showSwipeHint) {
                         Row(
-                            modifier = Modifier.padding(bottom = 10.dp),
+                            modifier = Modifier.padding(bottom = if (compactHeight) 8.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -509,13 +588,17 @@ private fun ArcadeGamePage(
                     }
                     Text(
                         text = game.title.takeIf { it.isNotBlank() } ?: gameTitleFallback,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = if (compactHeight) {
+                            MaterialTheme.typography.titleMedium
+                        } else {
+                            MaterialTheme.typography.headlineSmall
+                        },
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(if (compactHeight) 8.dp else 10.dp))
                     Row(
                         modifier = Modifier
                             .clip(FlaxiaPillShape)
@@ -531,7 +614,7 @@ private fun ArcadeGamePage(
                             avatarKey = game.avatarKey,
                             username = game.username,
                             displayName = game.displayName,
-                            size = 32.dp,
+                            size = if (compactHeight) 28.dp else 32.dp,
                             badgeType = game.badgeType,
                         )
                         Spacer(Modifier.width(8.dp))
@@ -565,7 +648,7 @@ private fun ArcadeGamePage(
                         }
                     }
                     if (createdAtLabel.isNotBlank() || typeLabel != null) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -632,15 +715,19 @@ private fun ArcadeGamePage(
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 12.dp),
+                .alpha(if (capturing) 0f else 1f)
+                .padding(end = railEndPadding)
+                .heightIn(max = railMaxHeight)
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(railSpacing),
         ) {
             val player = playerState
             if (isActive && player != null && canOpen) {
                 ArcadeUtilityRailGroup(
                     state = player,
                     isFullscreen = isFullscreen,
+                    compact = compactHeight,
                     onToggleFullscreen = {
                         if (isFullscreen) onExitFullscreen() else onEnterFullscreen()
                     },
@@ -651,6 +738,7 @@ private fun ArcadeGamePage(
                     label = formatCount(game.freshCount),
                     onClick = onToggleFresh,
                     enabled = canOpen,
+                    compact = compactHeight,
                     icon = {
                         Icon(
                             painter = painterResource(
@@ -666,6 +754,7 @@ private fun ArcadeGamePage(
                     label = formatCount(game.replyCount),
                     onClick = onOpenThread,
                     enabled = canOpen,
+                    compact = compactHeight,
                     icon = {
                         Icon(
                             painter = painterResource(R.drawable.ic_reply),
@@ -679,6 +768,7 @@ private fun ArcadeGamePage(
                     label = formatCount(game.bookmarkCount),
                     onClick = onToggleBookmark,
                     enabled = canOpen,
+                    compact = compactHeight,
                     icon = {
                         Icon(
                             painter = painterResource(
@@ -692,8 +782,9 @@ private fun ArcadeGamePage(
                 )
                 ArcadeActionButton(
                     label = shareLabel,
-                    onClick = { showShareDialog = true },
-                    enabled = canOpen,
+                    onClick = onShareArcade,
+                    enabled = canOpen && !captureBusy,
+                    compact = compactHeight,
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Share,
@@ -712,7 +803,11 @@ private fun ArcadeGamePage(
         }
 
         if (showShareDialog) {
-            ArcadeShareDialog(game = game, onDismiss = { showShareDialog = false })
+            ArcadeShareDialog(
+                game = game,
+                imageFile = shareImageFile,
+                onDismiss = { showShareDialog = false },
+            )
         }
     }
 }
@@ -828,6 +923,7 @@ private fun ArcadeActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    compact: Boolean = false,
     icon: @Composable () -> Unit,
 ) {
     Column(
@@ -841,14 +937,14 @@ private fun ArcadeActionButton(
             color = Color.Black.copy(alpha = 0.38f),
             contentColor = Color.White,
             modifier = Modifier
-                .size(52.dp)
+                .size(if (compact) 44.dp else 52.dp)
                 .semantics { role = Role.Button },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 icon()
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(if (compact) 3.dp else 4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -888,6 +984,7 @@ private fun effectiveGameId(game: ArcadeGame): String =
 @Composable
 private fun ArcadeShareDialog(
     game: ArcadeGame,
+    imageFile: java.io.File?,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -897,14 +994,28 @@ private fun ArcadeShareDialog(
     val shareText = remember(game.title) { game.title.trim() }
     val dialogTitle = stringResource(R.string.share_dialog_title)
     val shareSheetLabel = stringResource(R.string.share_dialog_share_sheet)
+    val shareImageLabel = stringResource(R.string.arcade_share_image)
+    val shareImageFailed = stringResource(R.string.arcade_share_image_failed)
     val copyLinkLabel = stringResource(R.string.share_dialog_copy_link)
     val copiedMessage = stringResource(R.string.share_dialog_link_copied)
     val copyFailedMessage = stringResource(R.string.share_dialog_copy_failed)
     val shareFailedMessage = stringResource(R.string.share_dialog_share_failed)
     var feedback by remember { mutableStateOf<String?>(null) }
+    val shareImage: () -> Unit = {
+        val file = imageFile
+        feedback = if (file != null && ArcadeShareCapture.shareImage(context, file, "$shareText\n$shareUrl")) {
+            null
+        } else {
+            shareImageFailed
+        }
+    }
+    val dialogConfiguration = LocalConfiguration.current
+    val dialogTextMaxHeight = dialogConfiguration.screenHeightDp.dp *
+        if (dialogConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE) 0.52f else 0.68f
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(max = 560.dp),
         title = {
             Text(
                 text = dialogTitle,
@@ -914,7 +1025,10 @@ private fun ArcadeShareDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = dialogTextMaxHeight)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (shareText.isNotBlank()) {
@@ -940,6 +1054,33 @@ private fun ArcadeShareDialog(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     )
+                }
+                imageFile?.let { file ->
+                    AsyncImage(
+                        model = file,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp)
+                            .clip(FlaxiaInputShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                    )
+                }
+                if (imageFile != null) {
+                    Button(
+                        onClick = shareImage,
+                        shape = FlaxiaPillShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(shareImageLabel)
+                    }
                 }
                 Button(
                     onClick = {

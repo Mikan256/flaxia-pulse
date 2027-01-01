@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
@@ -33,14 +34,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -74,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -782,6 +787,7 @@ fun GamePlayerScreen(
     embedded: Boolean = false,
 ) {
     val state = rememberGamePlayerState(postId, postRepository)
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     if (embedded) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -815,11 +821,20 @@ fun GamePlayerScreen(
                     },
                     actions = {
                         if (state.post != null && !state.isSwf && state.versions.isNotEmpty()) {
-                            TextButton(onClick = state::openVersions) {
-                                Text(
-                                    text = stringResource(R.string.arcade_versions),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
+                            if (isLandscape) {
+                                IconButton(onClick = state::openVersions) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.List,
+                                        contentDescription = stringResource(R.string.arcade_versions),
+                                    )
+                                }
+                            } else {
+                                TextButton(onClick = state::openVersions) {
+                                    Text(
+                                        text = stringResource(R.string.arcade_versions),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
                             }
                         }
                         IconButton(onClick = { onOpenThread(state.postId) }) {
@@ -1843,8 +1858,13 @@ private fun VersionHistoryDialog(
     onSelectVersion: (GameVersion) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val dialogConfiguration = LocalConfiguration.current
+    val dialogTextMaxHeight = dialogConfiguration.screenHeightDp.dp *
+        if (dialogConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE) 0.52f else 0.68f
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(max = 560.dp),
         title = {
             Text(
                 text = stringResource(R.string.arcade_versions_title),
@@ -1852,7 +1872,12 @@ private fun VersionHistoryDialog(
             )
         },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = dialogTextMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 VersionRow(
                     title = stringResource(R.string.arcade_versions_latest),
                     changelog = null,
@@ -1954,8 +1979,13 @@ private fun ComposePostDialog(
     onDismiss: () -> Unit,
 ) {
     val canSubmit = PostText.isValid(text) && !submitting
+    val dialogConfiguration = LocalConfiguration.current
+    val dialogTextMaxHeight = dialogConfiguration.screenHeightDp.dp *
+        if (dialogConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE) 0.52f else 0.68f
+
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
+        modifier = Modifier.widthIn(max = 560.dp),
         title = {
             Text(
                 text = stringResource(R.string.arcade_compose_title),
@@ -1963,7 +1993,12 @@ private fun ComposePostDialog(
             )
         },
         text = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = dialogTextMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = onTextChange,

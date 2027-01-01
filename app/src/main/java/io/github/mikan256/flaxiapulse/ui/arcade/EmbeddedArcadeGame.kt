@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +46,7 @@ internal fun ArcadeUtilityRailGroup(
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     ArcadeImmersiveBars(active = isFullscreen)
     BackHandler(enabled = isFullscreen) { onToggleFullscreen() }
@@ -52,13 +54,14 @@ internal fun ArcadeUtilityRailGroup(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
     ) {
         if (state.post != null && !state.isSwf && state.versions.isNotEmpty()) {
             val versionsLabel = stringResource(R.string.arcade_versions)
             ArcadeGlassIconButton(
                 label = versionsLabel,
                 onClick = state::openVersions,
+                compact = compact,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.List,
@@ -73,6 +76,7 @@ internal fun ArcadeUtilityRailGroup(
             ArcadeGlassIconButton(
                 label = fullscreenLabel,
                 onClick = onToggleFullscreen,
+                compact = compact,
             ) {
                 Icon(
                     imageVector = ArcadeFullscreenEnterIcon,
@@ -89,11 +93,12 @@ internal fun ArcadeUtilityRailGroup(
 private fun ArcadeGlassIconButton(
     label: String,
     onClick: () -> Unit,
+    compact: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(if (compact) 38.dp else 42.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.42f))
             .clickable(
@@ -115,7 +120,11 @@ private fun ArcadeGlassIconButton(
 @Composable
 private fun ArcadeImmersiveBars(active: Boolean) {
     val context = LocalContext.current
-    DisposableEffect(active) {
+    // The Activity handles orientation itself, so this composable stays present across rotation.
+    // The system can clear immersive flags during that configuration change, hence orientation is
+    // part of the effect key and causes the same flags to be re-applied.
+    val orientation = LocalConfiguration.current.orientation
+    DisposableEffect(active, orientation) {
         val window = context.findActivity()?.window
         if (active && window != null) {
             @Suppress("DEPRECATION")

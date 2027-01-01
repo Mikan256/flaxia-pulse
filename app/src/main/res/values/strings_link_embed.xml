@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_embed_play">%1$sの動画を再生</string>
+    <string name="link_embed_thumbnail">%1$sの動画サムネイル</string>
+    <string name="link_embed_error">動画を読み込めませんでした</string>
+    <string name="link_embed_retry">再試行</string>
+</resources>

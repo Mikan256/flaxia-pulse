@@ -46,4 +46,7 @@
     <string name="arcade_version_number">v%1$d</string>
     <string name="arcade_versions_current">使用中</string>
     <string name="arcade_versions_close">閉じる</string>
+    <string name="arcade_share_capturing">スクリーンショットを生成中…</string>
+    <string name="arcade_share_image">画像を共有</string>
+    <string name="arcade_share_image_failed">画像を共有できませんでした</string>
 </resources>

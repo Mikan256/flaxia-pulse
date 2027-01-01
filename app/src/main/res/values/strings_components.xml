@@ -21,6 +21,9 @@
     <string name="content_game_thumbnail">ゲームのサムネイル</string>
     <string name="content_reaction">リアクション</string>
     <string name="reaction_picker_title">リアクションを追加</string>
+    <string name="reaction_picker_tab_emoji">絵文字</string>
+    <string name="reaction_picker_tab_custom">カスタム</string>
+    <string name="reaction_picker_emoji_option">%1$s をリアクション</string>
     <string name="content_attachment">添付ファイル: %1$s</string>
     <string name="poll_total_votes">合計 %1$s 票</string>
     <string name="poll_voted">投票済み</string>

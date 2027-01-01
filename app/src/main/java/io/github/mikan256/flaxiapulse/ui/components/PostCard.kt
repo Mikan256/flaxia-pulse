@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +93,7 @@ import io.github.mikan256.flaxiapulse.util.LinkText
 import io.github.mikan256.flaxiapulse.util.MediaAnchorFormat
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
+import io.github.mikan256.flaxiapulse.util.ReactionPresets
 import io.github.mikan256.flaxiapulse.util.TimeFormat
 import io.github.mikan256.flaxiapulse.util.extensionOf
 import io.github.mikan256.flaxiapulse.util.filenameForKey
@@ -100,13 +104,10 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private val PresetReactions = listOf(
-    "👍", "❤️", "😂", "🎉", "🔥", "👀", "😮", "😢",
-    "🙏", "✨", "💯", "🍀", "👏", "🤔", "😊", "🥰",
-)
-
 private val AUDIO_KEY_EXTENSIONS = setOf("mp3", "wav", "ogg", "m4a", "aac", "flac")
 private val IMAGE_KEY_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp")
+
+private enum class ReactionPickerTab { EMOJI, CUSTOM }
 
 private fun attachmentKind(attachment: Attachment): String {
     val declared = attachment.kind.lowercase()
@@ -633,17 +634,25 @@ private fun SharePostDialog(
     val copyFailedMessage = stringResource(R.string.share_dialog_copy_failed)
     val shareFailedMessage = stringResource(R.string.share_dialog_share_failed)
     val quoteLabel = stringResource(R.string.share_dialog_quote)
+    val shareImageLabel = stringResource(R.string.share_img_action)
+    val shareImageGeneratingLabel = stringResource(R.string.share_img_generating)
+    val shareImageSuccessMessage = stringResource(R.string.share_img_success)
+    val shareImageNoAppMessage = stringResource(R.string.share_img_no_app)
+    val shareImageFailedMessage = stringResource(R.string.share_img_error)
     var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+    var shareImageBusy by remember { mutableStateOf(false) }
+    val showFeedback: (String?, Boolean) -> Unit = { message, isError ->
+        feedback = message
+        feedbackIsError = isError
+    }
     val share = {
-        feedback = if (sharePostExternally(context, shareText, shareUrl)) {
-            null
-        } else {
-            shareFailedMessage
-        }
+        val launched = sharePostExternally(context, shareText, shareUrl)
+        showFeedback(if (launched) null else shareFailedMessage, !launched)
     }
     val copy = {
         val copied = copyToClipboard(context, title, shareUrl)
-        feedback = if (copied) copiedMessage else copyFailedMessage
+        showFeedback(if (copied) copiedMessage else copyFailedMessage, !copied)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -696,6 +705,32 @@ private fun SharePostDialog(
                     Text(shareSheetLabel)
                 }
                 OutlinedButton(
+                    onClick = {
+                        shareImageBusy = true
+                        showFeedback(null, false)
+                    },
+                    enabled = !shareImageBusy,
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp),
+                ) {
+                    if (shareImageBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_share),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (shareImageBusy) shareImageGeneratingLabel else shareImageLabel)
+                }
+                OutlinedButton(
                     onClick = copy,
                     shape = FlaxiaPillShape,
                     modifier = Modifier
@@ -714,7 +749,11 @@ private fun SharePostDialog(
                     Text(
                         text = message,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (feedbackIsError) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -729,6 +768,25 @@ private fun SharePostDialog(
         shape = FlaxiaDialogShape,
         containerColor = MaterialTheme.colorScheme.surface,
     )
+    if (shareImageBusy) {
+        SharePostImageCaptureDialog(
+            post = post,
+            onResult = { result ->
+                shareImageBusy = false
+                when (result) {
+                    SharePostImageResult.SHARED -> {
+                        showFeedback(shareImageSuccessMessage, false)
+                    }
+                    SharePostImageResult.NO_APP -> {
+                        showFeedback(shareImageNoAppMessage, true)
+                    }
+                    SharePostImageResult.FAILED -> {
+                        showFeedback(shareImageFailedMessage, true)
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1372,6 +1430,7 @@ private fun ReactionSection(
         }
     }
     if (showPicker && onReactionToggle != null) {
+        var pickerTab by remember { mutableStateOf(ReactionPickerTab.EMOJI) }
         AlertDialog(
             onDismissRequest = { showPicker = false },
             title = {
@@ -1381,44 +1440,85 @@ private fun ReactionSection(
                 )
             },
             text = {
+                val emojiTabLabel = stringResource(R.string.reaction_picker_tab_emoji)
+                val customTabLabel = stringResource(R.string.reaction_picker_tab_custom)
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 440.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (emoji in PresetReactions) {
-                            Surface(
-                                onClick = {
-                                    showPicker = false
-                                    onReactionToggle(emoji)
-                                },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.size(48.dp),
+                    PillTabRow(
+                        labels = listOf(emojiTabLabel, customTabLabel),
+                        selectedIndex = pickerTab.ordinal,
+                        onSelect = { index ->
+                            pickerTab = ReactionPickerTab.entries[index]
+                        },
+                    )
+                    when (pickerTab) {
+                        ReactionPickerTab.EMOJI -> {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(8),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(340.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                contentPadding = PaddingValues(2.dp),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = emoji,
-                                        style = MaterialTheme.typography.titleMedium,
+                                items(ReactionPresets.EMOJIS) { emoji ->
+                                    val emojiDescription = stringResource(
+                                        R.string.reaction_picker_emoji_option,
+                                        emoji,
                                     )
+                                    Surface(
+                                        onClick = {
+                                            showPicker = false
+                                            onReactionToggle(emoji)
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .semantics {
+                                                contentDescription = emojiDescription
+                                            },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = emoji,
+                                                fontSize = 20.sp,
+                                                lineHeight = 24.sp,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
+                        ReactionPickerTab.CUSTOM -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                StampPickerContent(
+                                    stamps = stamps,
+                                    failed = stampsFailed,
+                                    onPick = { stamp ->
+                                        showPicker = false
+                                        onReactionToggle(stampReactionKey(stamp.name))
+                                    },
+                                )
+                            }
+                        }
                     }
-                    StampPickerContent(
-                        stamps = stamps,
-                        failed = stampsFailed,
-                        onPick = { stamp ->
-                            showPicker = false
-                            onReactionToggle(stampReactionKey(stamp.name))
-                        },
-                    )
                 }
             },
             confirmButton = {},

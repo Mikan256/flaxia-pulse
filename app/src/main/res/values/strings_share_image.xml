@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_img_action">画像として共有</string>
+    <string name="share_img_generating">画像を生成しています…</string>
+    <string name="share_img_success">共有画像をシステムシートで開きました</string>
+    <string name="share_img_error">画像の生成に失敗しました。時間をおいて再度お試しください。</string>
+    <string name="share_img_no_app">画像を共有できるアプリが見つかりませんでした</string>
+    <string name="share_img_chooser_title">投稿画像を共有</string>
+    <string name="share_img_brand_subtitle">投稿カード</string>
+    <string name="share_img_post_label">Flaxia 投稿</string>
+    <string name="share_img_empty_text">テキストのない投稿</string>
+    <string name="share_img_avatar_description">%1$s のアバター</string>
+    <string name="share_img_progress_description">投稿カードを画像として生成中</string>
+</resources>
