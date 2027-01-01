@@ -19,6 +19,10 @@ data class GamePlayerUiState(
     val post: Post? = null,
     val isLoading: Boolean = true,
     val error: String? = null,
+    // Identifies the post the current [post]/[isLoading] snapshot belongs to. The embedded
+    // Arcade feed shares one ViewModel across page switches, so this prevents a stale post
+    // from briefly mounting the wrong player URL.
+    val loadedPostId: String? = null,
 )
 
 class GamePlayerViewModel(
@@ -36,6 +40,7 @@ class GamePlayerViewModel(
                 post = null,
                 isLoading = true,
                 error = null,
+                loadedPostId = null,
             )
         }
         viewModelScope.launch {
@@ -47,6 +52,7 @@ class GamePlayerViewModel(
                         post = post,
                         isLoading = false,
                         error = null,
+                        loadedPostId = postId,
                     )
                 }
             } catch (e: CancellationException) {
@@ -58,6 +64,7 @@ class GamePlayerViewModel(
                         post = null,
                         isLoading = false,
                         error = e.toUserMessage(),
+                        loadedPostId = null,
                     )
                 }
             }

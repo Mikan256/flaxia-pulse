@@ -58,7 +58,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -110,6 +114,9 @@ fun SearchScreen(
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
+    var searchAreaFocused by remember { mutableStateOf(false) }
     val currentUsername = (authState as? AuthState.LoggedIn)?.user?.username
 
     var editingPostId by remember { mutableStateOf<String?>(null) }
@@ -172,6 +179,13 @@ fun SearchScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
+            // Tracks focus across the field, suggestion chips and history panel so tapping a
+            // history/suggestion row keeps the area focused long enough for its click to fire.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { searchAreaFocused = it.hasFocus },
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -184,7 +198,9 @@ fun SearchScreen(
                         fieldValue = updated
                         viewModel.onQueryChange(updated.text, updated.selection.end)
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(searchFocusRequester),
                     shape = FlaxiaPillShape,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.search_placeholder)) },
@@ -201,6 +217,7 @@ fun SearchScreen(
                                 onClick = {
                                     fieldValue = TextFieldValue("", TextRange(0))
                                     viewModel.onQueryChange("")
+                                    searchFocusRequester.requestFocus()
                                 },
                             ) {
                                 Icon(
@@ -216,6 +233,7 @@ fun SearchScreen(
                         onSearch = {
                             viewModel.search()
                             keyboardController?.hide()
+                            focusManager.clearFocus()
                         },
                     ),
                 )
@@ -224,6 +242,7 @@ fun SearchScreen(
                     onClick = {
                         viewModel.search()
                         keyboardController?.hide()
+                        focusManager.clearFocus()
                     },
                     shape = FlaxiaPillShape,
                     modifier = Modifier.height(52.dp),
@@ -246,8 +265,8 @@ fun SearchScreen(
                 )
             }
             if (
+                searchAreaFocused &&
                 uiState.query.isBlank() &&
-                !uiState.hasSearched &&
                 uiState.recentSearches.isNotEmpty()
             ) {
                 RecentSearchesPanel(
@@ -255,15 +274,20 @@ fun SearchScreen(
                     onSelect = { entry ->
                         keyboardController?.hide()
                         viewModel.onHistorySelected(entry)
+                        focusManager.clearFocus()
                     },
                     onRemove = viewModel::removeRecentSearch,
                     onClearAll = viewModel::clearRecentSearches,
                 )
             }
+            }
             PillTabRow(
                 labels = SearchTab.entries.map { stringResource(it.labelRes()) },
                 selectedIndex = uiState.selectedTab.ordinal,
-                onSelect = { index -> viewModel.selectTab(SearchTab.entries[index]) },
+                onSelect = { index ->
+                    focusManager.clearFocus()
+                    viewModel.selectTab(SearchTab.entries[index])
+                },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             )
             PullToRefreshBox(
@@ -292,13 +316,22 @@ fun SearchScreen(
                         )
                         uiState.selectedTab == SearchTab.POSTS &&
                             !uiState.hasSearched &&
-                            uiState.query.isBlank() -> TagTrendingPanel(
+                            uiState.query.isBlank() -> TrendingRecommendedPanel(
                                 uiState = uiState,
+                                currentUsername = currentUsername,
+                                viewModel = viewModel,
                                 onTagClick = { tag ->
+                                    focusManager.clearFocus()
                                     keyboardController?.hide()
                                     viewModel.onTagSelected(tag)
                                 },
-                                onRetry = { viewModel.loadTrendingTags(force = true) },
+                                onRetryTrending = { viewModel.loadTrendingTags(force = true) },
+                                onRetryRecommended = { viewModel.loadRecommended(force = true) },
+                                onOpenThread = onOpenThread,
+                                onOpenProfile = onOpenProfile,
+                                onOpenGame = onOpenGame,
+                                onEdit = openEdit,
+                                onDelete = openDelete,
                             )
                         !uiState.hasSearched -> SearchHint(tab = uiState.selectedTab)
                         else -> when (uiState.selectedTab) {
@@ -553,6 +586,7 @@ private fun SuggestionUserRow(
             username = user.username,
             displayName = user.displayName,
             size = 32.dp,
+            badgeType = user.badgeType,
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -797,6 +831,7 @@ private fun UserRow(
                 username = user.username,
                 displayName = user.displayName,
                 size = 44.dp,
+                badgeType = user.badgeType,
             )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -841,73 +876,203 @@ private fun UserRow(
 }
 
 @Composable
-private fun TagTrendingPanel(
+private fun TrendingRecommendedPanel(
     uiState: SearchUiState,
+    currentUsername: String?,
+    viewModel: SearchViewModel,
     onTagClick: (String) -> Unit,
-    onRetry: () -> Unit,
+    onRetryTrending: () -> Unit,
+    onRetryRecommended: () -> Unit,
+    onOpenThread: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenGame: (String) -> Unit,
+    onEdit: (Post) -> Unit,
+    onDelete: (Post) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+    val listState = rememberLazyListState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            total > 0 && lastVisible >= total - 3
+        }
+    }
+    LaunchedEffect(
+        shouldLoadMore,
+        uiState.recommendedPosts.size,
+        uiState.recommendedEndReached,
+        uiState.isLoadingRecommended,
     ) {
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stringResource(R.string.search_trending_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(8.dp))
+        if (shouldLoadMore) viewModel.loadMoreRecommended()
+    }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
+        item(key = "trending_header") {
+            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
+                Text(
+                    text = stringResource(R.string.search_trending_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+
         when {
             uiState.isLoadingTrending && uiState.trendingTags.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                item(key = "trending_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
             uiState.trendingError != null && uiState.trendingTags.isEmpty() -> {
-                Text(
-                    text = stringResource(R.string.search_trending_error),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onRetry) {
-                    Text(stringResource(R.string.action_retry))
+                item(key = "trending_error") {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Text(
+                            text = stringResource(R.string.search_trending_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(onClick = onRetryTrending) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                    }
                 }
             }
             uiState.trendingTags.isEmpty() -> {
-                Text(
-                    text = stringResource(R.string.search_trending_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                item(key = "trending_empty") {
+                    Text(
+                        text = stringResource(R.string.search_trending_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
             else -> {
                 if (uiState.trendingError != null) {
-                    Text(
-                        text = stringResource(R.string.search_trending_error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Spacer(Modifier.height(4.dp))
+                    item(key = "trending_error_inline") {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Text(
+                                text = stringResource(R.string.search_trending_error),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                    }
                 }
-                uiState.trendingTags.forEach { tag ->
-                    TagTrendingRow(tag = tag, onClick = { onTagClick(tag.tag) })
+                items(uiState.trendingTags, key = { "tag-row:${it.tag}" }) { tag ->
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        TagTrendingRow(tag = tag, onClick = { onTagClick(tag.tag) })
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+
+        item(key = "recommended_header") {
+            Text(
+                text = stringResource(R.string.search_recommended_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
+            )
+        }
+
+        when {
+            uiState.isLoadingRecommended && uiState.recommendedPosts.isEmpty() -> {
+                item(key = "recommended_loading") {
+                    val loadingDescription = stringResource(R.string.search_recommended_loading)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp)
+                            .semantics { contentDescription = loadingDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            uiState.recommendedError != null && uiState.recommendedPosts.isEmpty() -> {
+                item(key = "recommended_error") {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Text(
+                            text = stringResource(R.string.search_recommended_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(onClick = onRetryRecommended) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                    }
+                }
+            }
+            uiState.recommendedPosts.isNotEmpty() -> {
+                items(uiState.recommendedPosts, key = { "post-row:${it.id}" }) { post ->
+                    Column {
+                        SearchPostCard(
+                            post = post,
+                            currentUsername = currentUsername,
+                            viewModel = viewModel,
+                            onOpenThread = onOpenThread,
+                            onOpenProfile = onOpenProfile,
+                            onOpenGame = onOpenGame,
+                            onEdit = onEdit,
+                            onDelete = onDelete,
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+            else -> {
+                // Idle/empty state: keep the recommended header without a body.
+            }
+        }
+
+        if (uiState.recommendedPosts.isNotEmpty()) {
+            item(key = "recommended_footer") {
+                when {
+                    uiState.isLoadingMoreRecommended -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    uiState.recommendedEndReached -> EndOfListText()
+                }
+            }
+        }
     }
 }
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.mikan256.flaxiapulse.FlaxiaPulseApp
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.SuggestedTag
 import io.github.mikan256.flaxiapulse.data.api.TrendingTag
@@ -13,6 +14,7 @@ import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.data.repository.AuthRepository
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
+import io.github.mikan256.flaxiapulse.data.repository.RecommendedFeedLoader
 import io.github.mikan256.flaxiapulse.data.repository.SearchRepository
 import io.github.mikan256.flaxiapulse.util.CompletionToken
 import io.github.mikan256.flaxiapulse.util.PostText
@@ -49,6 +51,11 @@ data class SearchUiState(
     val trendingTags: List<TrendingTag> = emptyList(),
     val isLoadingTrending: Boolean = false,
     val trendingError: String? = null,
+    val recommendedPosts: List<Post> = emptyList(),
+    val isLoadingRecommended: Boolean = false,
+    val isLoadingMoreRecommended: Boolean = false,
+    val recommendedError: String? = null,
+    val recommendedEndReached: Boolean = false,
     val suggestedUsers: List<User> = emptyList(),
     val suggestedTags: List<SuggestedTag> = emptyList(),
     val isLoadingSuggestions: Boolean = false,
@@ -62,6 +69,7 @@ class SearchViewModel(
     private val postRepository: PostRepository,
     private val authRepository: AuthRepository,
     private val recentSearchesStore: RecentSearchesStore? = null,
+    private val recommendedFeedLoader: RecommendedFeedLoader? = null,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _ui.asStateFlow()
@@ -72,11 +80,13 @@ class SearchViewModel(
     private var suggestJob: Job? = null
     private var trendingJob: Job? = null
     private var searchGeneration = 0
+    private var recommendedGeneration = 0
     private var queryCursor = 0
 
     init {
         _ui.update { it.copy(recentSearches = recentSearchesStore?.load().orEmpty()) }
         loadTrendingTags()
+        loadRecommended()
     }
 
     fun onQueryChange(query: String, cursor: Int = query.length) {
@@ -115,6 +125,7 @@ class SearchViewModel(
         if (query.isBlank()) {
             if (_ui.value.selectedTab == SearchTab.POSTS) {
                 loadTrendingTags()
+                loadRecommended()
             }
             return
         }
@@ -201,6 +212,7 @@ class SearchViewModel(
             executeSearchQuery(query.trim(), tab, refreshing = false, autoRoute = false)
         } else if (tab == SearchTab.POSTS) {
             loadTrendingTags()
+            loadRecommended()
         }
     }
 
@@ -324,6 +336,114 @@ class SearchViewModel(
         }
     }
 
+    /**
+     * Loads the blank-Posts recommended section through the shared [RecommendedFeedLoader],
+     * which mirrors Timeline's おすすめ tab: on-device ranking when the Vault profile is
+     * available, otherwise plain server order. The loader is screen-scoped; [force] reloads
+     * for pull-to-refresh. Continuation/paging is intentionally not used by Search.
+     */
+    fun loadRecommended(force: Boolean = false) {
+        val loader = recommendedFeedLoader ?: return
+        val state = _ui.value
+        if (state.isLoadingRecommended) return
+        if (!force && state.recommendedPosts.isNotEmpty()) return
+        val generation = ++recommendedGeneration
+        _ui.update {
+            it.copy(
+                isLoadingRecommended = true,
+                isLoadingMoreRecommended = false,
+                recommendedError = null,
+                recommendedEndReached = false,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val result = loader.loadInitial { generation == recommendedGeneration }
+                if (
+                    generation != recommendedGeneration ||
+                    result is RecommendedFeedLoader.InitialResult.Stale
+                ) {
+                    return@launch
+                }
+                val success = result as RecommendedFeedLoader.InitialResult.Success
+                if (generation != recommendedGeneration) return@launch
+                _ui.update {
+                    it.copy(
+                        isLoadingRecommended = false,
+                        recommendedPosts = success.posts,
+                        recommendedError = null,
+                        recommendedEndReached = !loader.hasContinuation(),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != recommendedGeneration) return@launch
+                _ui.update {
+                    it.copy(
+                        isLoadingRecommended = false,
+                        recommendedError = e.toUserMessage(),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Pages the blank-Posts recommended section through the same [RecommendedFeedLoader]
+     * continuation used by the initial load (client-ranked queue or server cursor).
+     */
+    fun loadMoreRecommended() {
+        val loader = recommendedFeedLoader ?: return
+        val state = _ui.value
+        if (
+            state.isLoadingRecommended ||
+            state.isLoadingMoreRecommended ||
+            state.recommendedEndReached
+        ) {
+            return
+        }
+        if (!loader.hasContinuation()) {
+            _ui.update { it.copy(recommendedEndReached = true) }
+            return
+        }
+        val generation = recommendedGeneration
+        _ui.update { it.copy(isLoadingMoreRecommended = true) }
+        viewModelScope.launch {
+            try {
+                val isCurrent = { generation == recommendedGeneration }
+                val more: List<Post>? = if (loader.isClientRankedActive()) {
+                    loader.loadMoreClientRanked(isCurrent)
+                } else {
+                    loader.loadMoreServer(isCurrent)?.posts
+                }
+                if (generation != recommendedGeneration) return@launch
+                if (more == null) {
+                    _ui.update {
+                        it.copy(
+                            isLoadingMoreRecommended = false,
+                            recommendedEndReached = !loader.hasContinuation(),
+                        )
+                    }
+                    return@launch
+                }
+                _ui.update { current ->
+                    val merged = (current.recommendedPosts + more).distinctBy { it.id }
+                    current.copy(
+                        recommendedPosts = merged,
+                        isLoadingMoreRecommended = false,
+                        recommendedEndReached = !loader.hasContinuation(),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != recommendedGeneration) return@launch
+                _ui.update { it.copy(isLoadingMoreRecommended = false) }
+            }
+        }
+    }
+
     fun search() {
         val state = _ui.value
         val trimmed = state.query.trim()
@@ -354,6 +474,7 @@ class SearchViewModel(
             }
             if (state.selectedTab == SearchTab.POSTS) {
                 loadTrendingTags()
+                loadRecommended()
             }
             return
         }
@@ -373,9 +494,12 @@ class SearchViewModel(
             )
         }
         if (trimmed.isEmpty()) {
-            if (state.selectedTab == SearchTab.POSTS && !state.isLoadingTrending) {
-                _ui.update { it.copy(isRefreshing = true) }
-                loadTrendingTags(force = true)
+            if (state.selectedTab == SearchTab.POSTS) {
+                if (!state.isLoadingTrending) {
+                    _ui.update { it.copy(isRefreshing = true) }
+                    loadTrendingTags(force = true)
+                }
+                loadRecommended(force = true)
             }
             return
         }
@@ -781,6 +905,7 @@ class SearchViewModel(
                         posts = state.posts.filterNot { it.id == postId },
                         games = state.games.filterNot { it.id == postId },
                         tagPosts = state.tagPosts.filterNot { it.id == postId },
+                        recommendedPosts = state.recommendedPosts.filterNot { it.id == postId },
                         message = "投稿を削除しました",
                     )
                 }
@@ -806,6 +931,9 @@ class SearchViewModel(
                 posts = state.posts.map { if (it.id == postId) transform(it) else it },
                 games = state.games.map { if (it.id == postId) transform(it) else it },
                 tagPosts = state.tagPosts.map { if (it.id == postId) transform(it) else it },
+                recommendedPosts = state.recommendedPosts.map {
+                    if (it.id == postId) transform(it) else it
+                },
             )
         }
     }
@@ -827,11 +955,20 @@ class SearchViewModel(
             initializer {
                 val application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
                 val recentSearchesStore = application?.let { RecentSearchesStore(it) }
+                val app = application as? FlaxiaPulseApp
+                val recommendedFeedLoader = app?.let {
+                    RecommendedFeedLoader(
+                        recommendationRepository = it.container.recommendationRepository,
+                        authRepository = authRepository,
+                        vaultManager = it.container.vaultManager,
+                    )
+                }
                 SearchViewModel(
                     searchRepository = searchRepository,
                     postRepository = postRepository,
                     authRepository = authRepository,
                     recentSearchesStore = recentSearchesStore,
+                    recommendedFeedLoader = recommendedFeedLoader,
                 )
             }
         }

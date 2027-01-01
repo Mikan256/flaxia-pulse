@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,6 +81,7 @@ import io.github.mikan256.flaxiapulse.data.api.Poll
 import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.ReactionSummary
 import io.github.mikan256.flaxiapulse.data.api.Stamp
+import io.github.mikan256.flaxiapulse.data.api.User
 import io.github.mikan256.flaxiapulse.data.api.toUserMessage
 import io.github.mikan256.flaxiapulse.data.auth.AuthState
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveDark
@@ -209,17 +211,25 @@ fun PostCard(
         (context.applicationContext as FlaxiaPulseApp).container
     }
     val authState by container.authRepository.authState.collectAsStateWithLifecycle()
-    val myUsername = (authState as? AuthState.LoggedIn)?.user?.username
+    val currentUser = (authState as? AuthState.LoggedIn)?.user
+    val myUsername = currentUser?.username
     val isOwnPost = myUsername != null && post.username.equals(myUsername, ignoreCase = true)
     val canReport = myUsername != null && !isOwnPost
+    val canBlock = myUsername != null && !isOwnPost
+    val scope = rememberCoroutineScope()
     val previewUrl = remember(post.text) { LinkText.extractFirstUrl(post.text) }
     val singleImageDescription = stringResource(R.string.content_image)
     val audioDefaultTitle = stringResource(R.string.audio_attachment_default_title)
     val quoteLoginRequiredMessage = stringResource(R.string.quote_dialog_login_required)
     val quotePostedMessage = stringResource(R.string.quote_posted)
+    val blockSuccessMessage = stringResource(R.string.block_user_success)
+    val blockFailedMessage = stringResource(R.string.block_user_failed)
     var showReportDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showQuoteDialog by remember { mutableStateOf(false) }
+    var showReloadMenu by remember { mutableStateOf(false) }
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var blockPending by remember { mutableStateOf(false) }
     var viewerIndex by remember(post.id) { mutableStateOf<Int?>(null) }
     val requestQuote: () -> Unit = {
         if (myUsername == null) {
@@ -247,6 +257,7 @@ fun PostCard(
                     username = post.username,
                     displayName = post.displayName,
                     size = if (compact) 32.dp else 40.dp,
+                    badgeType = post.badgeType,
                     onClick = if (post.username.isNotBlank()) {
                         { onProfileClick(post.username) }
                     } else {
@@ -283,12 +294,22 @@ fun PostCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (onEdit != null || onDelete != null || canReport) {
+                if (onEdit != null || onDelete != null || canReport || canBlock) {
                     PostOverflowMenu(
                         onEdit = onEdit,
                         onDelete = onDelete,
                         onReport = if (canReport) {
                             { showReportDialog = true }
+                        } else {
+                            null
+                        },
+                        onBlock = if (canBlock) {
+                            { showBlockDialog = true }
+                        } else {
+                            null
+                        },
+                        blockLabel = if (canBlock) {
+                            stringResource(R.string.block_user_menu_item, post.username)
                         } else {
                             null
                         },
@@ -464,36 +485,68 @@ fun PostCard(
                     activeColor = if (isSystemInDarkTheme()) FreshActiveDark else FreshActiveLight,
                     modifier = Modifier.weight(1f),
                 )
-                PostAction(
-                    iconRes = R.drawable.ic_repeat,
-                    contentDescription = stringResource(R.string.action_reload),
-                    count = post.reloadCount,
-                    active = post.isReloaded,
-                    onClick = onReloadClick,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(modifier = Modifier.weight(1f)) {
+                    PostAction(
+                        iconRes = R.drawable.ic_repeat,
+                        contentDescription = stringResource(R.string.action_reload_menu),
+                        count = post.reloadCount,
+                        active = post.isReloaded,
+                        onClick = { showReloadMenu = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DropdownMenu(
+                        expanded = showReloadMenu,
+                        onDismissRequest = { showReloadMenu = false },
+                        shape = FlaxiaCardShape,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_reload)) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_repeat),
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showReloadMenu = false
+                                onReloadClick()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_quote)) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_quote),
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showReloadMenu = false
+                                requestQuote()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_share)) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_share),
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showReloadMenu = false
+                                showShareDialog = true
+                            },
+                        )
+                    }
+                }
                 PostAction(
                     iconRes = if (post.isBookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark,
                     contentDescription = stringResource(R.string.action_bookmark),
                     count = post.bookmarkCount,
                     active = post.isBookmarked,
                     onClick = onBookmarkClick,
-                    modifier = Modifier.weight(1f),
-                )
-                PostAction(
-                    iconRes = R.drawable.ic_share,
-                    contentDescription = stringResource(R.string.action_share),
-                    count = null,
-                    active = false,
-                    onClick = { showShareDialog = true },
-                    modifier = Modifier.weight(1f),
-                )
-                PostAction(
-                    iconRes = R.drawable.ic_quote,
-                    contentDescription = stringResource(R.string.action_quote),
-                    count = null,
-                    active = false,
-                    onClick = requestQuote,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -516,13 +569,41 @@ fun PostCard(
         )
     }
     if (showQuoteDialog) {
-        QuotePostDialog(
+        QuotePostComposer(
             post = post,
+            currentUser = currentUser,
             onDismiss = { showQuoteDialog = false },
             onPosted = {
                 showQuoteDialog = false
                 Toast.makeText(context, quotePostedMessage, Toast.LENGTH_SHORT).show()
                 onQuotePosted?.invoke()
+            },
+        )
+    }
+    if (showBlockDialog) {
+        BlockUserDialog(
+            username = post.username,
+            pending = blockPending,
+            onDismiss = { if (!blockPending) showBlockDialog = false },
+            onConfirm = {
+                if (!blockPending) {
+                    blockPending = true
+                    scope.launch {
+                        try {
+                            container.userRepository.blockUser(post.username)
+                            blockPending = false
+                            showBlockDialog = false
+                            Toast.makeText(context, blockSuccessMessage, Toast.LENGTH_SHORT).show()
+                        } catch (e: CancellationException) {
+                            blockPending = false
+                            throw e
+                        } catch (e: Exception) {
+                            blockPending = false
+                            val message = e.toUserMessage().ifBlank { blockFailedMessage }
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
             },
         )
     }
@@ -651,8 +732,9 @@ private fun SharePostDialog(
 }
 
 @Composable
-private fun QuotePostDialog(
+private fun QuotePostComposer(
     post: Post,
+    currentUser: User?,
     onDismiss: () -> Unit,
     onPosted: () -> Unit,
 ) {
@@ -662,12 +744,14 @@ private fun QuotePostDialog(
     }
     val scope = rememberCoroutineScope()
     val fallbackError = stringResource(R.string.quote_failed_fallback)
-    var text by remember { mutableStateOf("") }
+    var fieldValue by remember { mutableStateOf(TextFieldValue("")) }
     var submitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val tooLong = text.length > PostText.MAX_LENGTH
+
+    val text = fieldValue.text
     val canSubmit = PostText.isValid(text) && !submitting
-    val submit = {
+
+    val submit: () -> Unit = {
         if (canSubmit) {
             submitting = true
             errorMessage = null
@@ -685,83 +769,90 @@ private fun QuotePostDialog(
             }
         }
     }
-    AlertDialog(
-        onDismissRequest = {
-            if (!submitting) onDismiss()
+
+    PostComposerModal(
+        onDismiss = { if (!submitting) onDismiss() },
+        title = stringResource(R.string.quote_dialog_title),
+        closeContentDescription = stringResource(R.string.action_close),
+        user = currentUser,
+        fieldValue = fieldValue,
+        onFieldValueChange = { updated ->
+            if (!submitting) {
+                fieldValue = updated
+                errorMessage = null
+            }
         },
-        title = {
-            Text(
-                text = stringResource(R.string.quote_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+        textLength = text.length,
+        busy = submitting,
+        submitPending = submitting,
+        submitEnabled = canSubmit,
+        submitLabel = stringResource(R.string.quote_dialog_submit),
+        cancelLabel = stringResource(R.string.action_cancel),
+        placeholder = stringResource(R.string.quote_dialog_placeholder),
+        onSubmit = submit,
+        quotePreview = {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.quote_dialog_source_label),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 0.6.sp,
                 )
+                Spacer(Modifier.height(6.dp))
                 QuotedPostCard(post = post)
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { value ->
-                        if (!submitting) {
-                            text = value
-                            errorMessage = null
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 96.dp),
-                    shape = FlaxiaInputShape,
-                    placeholder = { Text(stringResource(R.string.quote_dialog_placeholder)) },
-                    enabled = !submitting,
-                    isError = tooLong,
-                    maxLines = 6,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    CounterText(count = text.length, max = PostText.MAX_LENGTH)
-                }
-                errorMessage?.let { message ->
-                    InlineError(message = message)
-                }
             }
+        },
+    ) {
+        errorMessage?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            InlineError(message = message)
+        }
+    }
+}
+
+@Composable
+private fun BlockUserDialog(
+    username: String,
+    pending: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.block_user_menu_item, username),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.block_user_confirm_message),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         },
         confirmButton = {
             Button(
-                onClick = submit,
-                enabled = canSubmit,
-                shape = FlaxiaPillShape,
+                onClick = onConfirm,
+                enabled = !pending,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
             ) {
-                if (submitting) {
+                if (pending) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onError,
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.quote_dialog_submitting))
                 } else {
-                    Text(stringResource(R.string.quote_dialog_submit))
+                    Text(stringResource(R.string.block_user_confirm))
                 }
             }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !submitting,
-            ) {
+            TextButton(onClick = onDismiss, enabled = !pending) {
                 Text(stringResource(R.string.action_cancel))
             }
         },
@@ -950,6 +1041,8 @@ private fun PostOverflowMenu(
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onReport: (() -> Unit)? = null,
+    onBlock: (() -> Unit)? = null,
+    blockLabel: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -995,6 +1088,20 @@ private fun PostOverflowMenu(
                     onClick = {
                         expanded = false
                         onReport()
+                    },
+                )
+            }
+            if (onBlock != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = blockLabel ?: stringResource(R.string.block_user_confirm),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onBlock()
                     },
                 )
             }
@@ -1516,6 +1623,7 @@ private fun QuotedPostCard(post: Post) {
                     username = post.username,
                     displayName = post.displayName,
                     size = 22.dp,
+                    badgeType = post.badgeType,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(

@@ -62,6 +62,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +96,7 @@ import io.github.mikan256.flaxiapulse.crowd.CrowdBackgroundController
 import io.github.mikan256.flaxiapulse.data.api.ApiException
 import io.github.mikan256.flaxiapulse.data.api.GameTitleRequest
 import io.github.mikan256.flaxiapulse.data.api.GameVersion
+import io.github.mikan256.flaxiapulse.data.api.Post
 import io.github.mikan256.flaxiapulse.data.api.SubmitScoreRequest
 import io.github.mikan256.flaxiapulse.data.api.getPostVersions
 import io.github.mikan256.flaxiapulse.data.api.User
@@ -776,92 +779,19 @@ fun GamePlayerScreen(
     postRepository: PostRepository,
     onBack: () -> Unit,
     onOpenThread: (String) -> Unit,
+    embedded: Boolean = false,
 ) {
-    val viewModel: GamePlayerViewModel = viewModel(
-        factory = GamePlayerViewModel.factory(postRepository),
-    )
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val container = remember(context) {
-        (context.applicationContext as FlaxiaPulseApp).container
-    }
-    val rootView = LocalView.current
-    val threadUrl = remember(postId) { "$THREAD_BASE_URL${Uri.encode(postId)}" }
+    val state = rememberGamePlayerState(postId, postRepository)
 
-    var reloadSignal by remember(postId) { mutableStateOf(0) }
-    var versions by remember(postId) { mutableStateOf<List<GameVersion>>(emptyList()) }
-    var showVersionsDialog by remember(postId) { mutableStateOf(false) }
-    var selectedVersionId by remember(postId) { mutableStateOf<String?>(null) }
-    var customView by remember { mutableStateOf<View?>(null) }
-    var customViewCallback by remember {
-        mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
-    }
-    var postBrowserOpenFailed by remember(postId) { mutableStateOf(false) }
-
-    LaunchedEffect(postId) {
-        viewModel.load(postId)
-    }
-
-    DisposableEffect(rootView) {
-        val previousKeepScreenOn = rootView.keepScreenOn
-        rootView.keepScreenOn = true
-        onDispose {
-            rootView.keepScreenOn = previousKeepScreenOn
+    if (embedded) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            GamePlayerWebContent(
+                state = state,
+                modifier = Modifier.fillMaxSize(),
+            )
+            GamePlayerCustomViewOverlay(state = state)
         }
-    }
-
-    val post = uiState.post
-    val isSwf = post?.swfKey?.trim()?.startsWith("swf/") == true
-    LaunchedEffect(postId, post?.id, isSwf) {
-        if (post == null || isSwf) {
-            versions = emptyList()
-            selectedVersionId = null
-            showVersionsDialog = false
-            return@LaunchedEffect
-        }
-        val fetched = try {
-            container.api.getPostVersions(postId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
-        }
-        versions = fetched
-        val selected = selectedVersionId
-        if (selected != null && fetched.none { it.id == selected }) {
-            selectedVersionId = null
-        }
-    }
-    val playerUrl = remember(postId, isSwf, selectedVersionId) {
-        if (isSwf) {
-            "$SWF_PLAYER_BASE_URL${Uri.encode(postId)}"
-        } else {
-            buildString {
-                append(SANDBOX_PLAYER_BASE_URL)
-                append("?post=").append(Uri.encode(postId))
-                val versionId = selectedVersionId
-                if (!versionId.isNullOrBlank()) {
-                    append("&v=").append(Uri.encode(versionId))
-                }
-            }
-        }
-    }
-
-    val hideCustomView: () -> Unit = {
-        val callback = customViewCallback
-        customView = null
-        customViewCallback = null
-        callback?.onCustomViewHidden()
-    }
-
-    val showCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit = { view, callback ->
-        if (customView != null) {
-            callback.onCustomViewHidden()
-        } else {
-            (view.parent as? ViewGroup)?.removeView(view)
-            customView = view
-            customViewCallback = callback
-        }
+        return
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -884,28 +814,21 @@ fun GamePlayerScreen(
                         }
                     },
                     actions = {
-                        if (post != null && !isSwf && versions.isNotEmpty()) {
-                            TextButton(onClick = { showVersionsDialog = true }) {
+                        if (state.post != null && !state.isSwf && state.versions.isNotEmpty()) {
+                            TextButton(onClick = state::openVersions) {
                                 Text(
                                     text = stringResource(R.string.arcade_versions),
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                             }
                         }
-                        IconButton(onClick = { onOpenThread(postId) }) {
+                        IconButton(onClick = { onOpenThread(state.postId) }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_reply),
                                 contentDescription = stringResource(R.string.arcade_comments),
                             )
                         }
-                        IconButton(onClick = {
-                            if (post != null) {
-                                reloadSignal++
-                            } else if (!uiState.isLoading) {
-                                postBrowserOpenFailed = false
-                                viewModel.load(postId)
-                            }
-                        }) {
+                        IconButton(onClick = state::requestReload) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = stringResource(R.string.arcade_refresh),
@@ -924,87 +847,306 @@ fun GamePlayerScreen(
                     .padding(padding)
                     .fillMaxSize(),
             ) {
-                when {
-                    uiState.isLoading && post == null -> {
-                        PostLoadingState()
-                    }
-                    post != null -> {
-                        key(postId, playerUrl) {
-                            PlayerViewport(
-                                postId = postId,
-                                postRepository = postRepository,
-                                playerUrl = playerUrl,
-                                isSwf = isSwf,
-                                reloadSignal = reloadSignal,
-                                onShowCustomView = showCustomView,
-                                onHideCustomView = hideCustomView,
-                            )
-                        }
-                    }
-                    else -> {
-                        PostLoadErrorState(
-                            detail = uiState.error,
-                            browserOpenFailed = postBrowserOpenFailed,
-                            onRetry = {
-                                postBrowserOpenFailed = false
-                                viewModel.load(postId)
-                            },
-                            onOpenBrowser = {
-                                postBrowserOpenFailed = !openInSystemBrowser(context, threadUrl)
-                            },
-                        )
-                    }
+                GamePlayerWebContent(
+                    state = state,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        GamePlayerCustomViewOverlay(state = state)
+    }
+}
+
+/**
+ * State holder for a single game player surface. The standalone route owns one via its
+ * NavBackStackEntry; the inline Arcade feed owns one for the active page and reuses it while
+ * the WebView itself is keyed by post/version inside [GamePlayerStage].
+ */
+internal class GamePlayerState(
+    val postId: String,
+    val postRepository: PostRepository,
+    private val viewModel: GamePlayerViewModel,
+    uiStateState: State<GamePlayerUiState>,
+    reloadSignalState: MutableState<Int>,
+    versionsState: MutableState<List<GameVersion>>,
+    showVersionsDialogState: MutableState<Boolean>,
+    selectedVersionIdState: MutableState<String?>,
+    customViewState: MutableState<View?>,
+    customViewCallbackState: MutableState<WebChromeClient.CustomViewCallback?>,
+    postBrowserOpenFailedState: MutableState<Boolean>,
+) {
+    val uiState: GamePlayerUiState by uiStateState
+    var reloadSignal: Int by reloadSignalState
+    var versions: List<GameVersion> by versionsState
+    var showVersionsDialog: Boolean by showVersionsDialogState
+    var selectedVersionId: String? by selectedVersionIdState
+    var customView: View? by customViewState
+    var customViewCallback: WebChromeClient.CustomViewCallback? by customViewCallbackState
+    var postBrowserOpenFailed: Boolean by postBrowserOpenFailedState
+
+    val post: Post? get() = uiState.post
+    val isSwf: Boolean get() = post?.swfKey?.trim()?.startsWith("swf/") == true
+
+    val playerUrl: String
+        get() = if (isSwf) {
+            "$SWF_PLAYER_BASE_URL${Uri.encode(postId)}"
+        } else {
+            buildString {
+                append(SANDBOX_PLAYER_BASE_URL)
+                append("?post=").append(Uri.encode(postId))
+                val versionId = selectedVersionId
+                if (!versionId.isNullOrBlank()) {
+                    append("&v=").append(Uri.encode(versionId))
                 }
             }
         }
 
-        customView?.let { view ->
-            BackHandler { hideCustomView() }
-            key(view) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black),
-                ) {
-                    AndroidView(
-                        factory = { view },
-                        update = {},
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    IconButton(
-                        onClick = hideCustomView,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .statusBarsPadding()
-                            .padding(top = 8.dp, end = 12.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.action_close),
-                            tint = Color.White,
-                        )
-                    }
-                }
-            }
-        }
+    val threadUrl: String get() = "$THREAD_BASE_URL${Uri.encode(postId)}"
 
+    fun requestReload() {
+        if (post != null) {
+            reloadSignal++
+        } else if (!uiState.isLoading) {
+            postBrowserOpenFailed = false
+            viewModel.load(postId)
+        }
     }
 
-    if (showVersionsDialog && !isSwf && versions.isNotEmpty()) {
-        VersionHistoryDialog(
-            versions = versions,
-            selectedVersionId = selectedVersionId,
-            onSelectLatest = {
-                selectedVersionId = null
-                showVersionsDialog = false
-            },
-            onSelectVersion = { version ->
-                selectedVersionId = version.id
-                showVersionsDialog = false
-            },
-            onDismiss = { showVersionsDialog = false },
+    fun retryLoad() {
+        postBrowserOpenFailed = false
+        viewModel.load(postId)
+    }
+
+    fun openInBrowser(context: Context) {
+        postBrowserOpenFailed = !openInSystemBrowser(context, threadUrl)
+    }
+
+    fun openVersions() {
+        if (post != null && !isSwf && versions.isNotEmpty()) {
+            showVersionsDialog = true
+        }
+    }
+
+    fun dismissVersions() {
+        showVersionsDialog = false
+    }
+
+    fun selectLatestVersion() {
+        selectedVersionId = null
+        showVersionsDialog = false
+    }
+
+    fun selectVersion(version: GameVersion) {
+        selectedVersionId = version.id
+        showVersionsDialog = false
+    }
+
+    fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+        if (customView != null) {
+            callback.onCustomViewHidden()
+        } else {
+            (view.parent as? ViewGroup)?.removeView(view)
+            customView = view
+            customViewCallback = callback
+        }
+    }
+
+    fun hideCustomView() {
+        val callback = customViewCallback
+        customView = null
+        customViewCallback = null
+        callback?.onCustomViewHidden()
+    }
+}
+
+@Composable
+internal fun rememberGamePlayerState(
+    postId: String,
+    postRepository: PostRepository,
+): GamePlayerState {
+    val viewModel: GamePlayerViewModel = viewModel(
+        factory = GamePlayerViewModel.factory(postRepository),
+    )
+    val uiStateState = viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as FlaxiaPulseApp).container
+    }
+
+    val reloadSignalState = remember(postId) { mutableStateOf(0) }
+    val versionsState = remember(postId) { mutableStateOf<List<GameVersion>>(emptyList()) }
+    val showVersionsDialogState = remember(postId) { mutableStateOf(false) }
+    val selectedVersionIdState = remember(postId) { mutableStateOf<String?>(null) }
+    val customViewState = remember(postId) { mutableStateOf<View?>(null) }
+    val customViewCallbackState = remember(postId) {
+        mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
+    }
+    val postBrowserOpenFailedState = remember(postId) { mutableStateOf(false) }
+
+    LaunchedEffect(postId) {
+        if (postId.isNotBlank()) {
+            viewModel.load(postId)
+        }
+    }
+
+    val currentPost = uiStateState.value.post
+    val currentIsSwf = currentPost?.swfKey?.trim()?.startsWith("swf/") == true
+    LaunchedEffect(postId, currentPost?.id, currentIsSwf) {
+        if (postId.isBlank() || currentPost == null || currentIsSwf) {
+            versionsState.value = emptyList()
+            selectedVersionIdState.value = null
+            showVersionsDialogState.value = false
+            return@LaunchedEffect
+        }
+        val fetched = try {
+            container.api.getPostVersions(postId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        versionsState.value = fetched
+        val selected = selectedVersionIdState.value
+        if (selected != null && fetched.none { it.id == selected }) {
+            selectedVersionIdState.value = null
+        }
+    }
+
+    return remember(postId) {
+        GamePlayerState(
+            postId = postId,
+            postRepository = postRepository,
+            viewModel = viewModel,
+            uiStateState = uiStateState,
+            reloadSignalState = reloadSignalState,
+            versionsState = versionsState,
+            showVersionsDialogState = showVersionsDialogState,
+            selectedVersionIdState = selectedVersionIdState,
+            customViewState = customViewState,
+            customViewCallbackState = customViewCallbackState,
+            postBrowserOpenFailedState = postBrowserOpenFailedState,
         )
+    }
+}
+
+/**
+ * Chrome-less player surface reused by both the standalone [GamePlayerScreen] route and the
+ * inline Arcade feed. The WebView bridge, SDK proxy, multiplayer and cookie lifecycle all
+ * live inside [PlayerViewport] and are preserved here.
+ */
+@Composable
+internal fun GamePlayerWebContent(
+    state: GamePlayerState,
+    modifier: Modifier = Modifier,
+    webBackEnabled: Boolean = true,
+) {
+    val rootView = LocalView.current
+    DisposableEffect(rootView) {
+        val previousKeepScreenOn = rootView.keepScreenOn
+        rootView.keepScreenOn = true
+        onDispose {
+            rootView.keepScreenOn = previousKeepScreenOn
+        }
+    }
+
+    Box(modifier = modifier) {
+        GamePlayerStage(
+            state = state,
+            modifier = Modifier.fillMaxSize(),
+            webBackEnabled = webBackEnabled,
+        )
+        GamePlayerVersionDialog(state = state)
+    }
+}
+
+@Composable
+internal fun GamePlayerStage(
+    state: GamePlayerState,
+    modifier: Modifier = Modifier,
+    webBackEnabled: Boolean = true,
+) {
+    val context = LocalContext.current
+    val uiState = state.uiState
+    val post = uiState.post
+    Box(modifier = modifier) {
+        when {
+            uiState.isLoading && post == null -> {
+                PostLoadingState()
+            }
+            post != null && uiState.loadedPostId == state.postId -> {
+                key(state.postId, state.playerUrl) {
+                    PlayerViewport(
+                        postId = state.postId,
+                        postRepository = state.postRepository,
+                        playerUrl = state.playerUrl,
+                        isSwf = state.isSwf,
+                        reloadSignal = state.reloadSignal,
+                        webBackEnabled = webBackEnabled,
+                        onShowCustomView = state::showCustomView,
+                        onHideCustomView = state::hideCustomView,
+                    )
+                }
+            }
+            post != null -> {
+                // Stale post snapshot from the previous game while the requested one loads.
+                PostLoadingState()
+            }
+            else -> {
+                PostLoadErrorState(
+                    detail = uiState.error,
+                    browserOpenFailed = state.postBrowserOpenFailed,
+                    onRetry = state::retryLoad,
+                    onOpenBrowser = { state.openInBrowser(context) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GamePlayerVersionDialog(state: GamePlayerState) {
+    if (state.showVersionsDialog && !state.isSwf && state.versions.isNotEmpty()) {
+        VersionHistoryDialog(
+            versions = state.versions,
+            selectedVersionId = state.selectedVersionId,
+            onSelectLatest = state::selectLatestVersion,
+            onSelectVersion = state::selectVersion,
+            onDismiss = state::dismissVersions,
+        )
+    }
+}
+
+@Composable
+internal fun GamePlayerCustomViewOverlay(state: GamePlayerState) {
+    val customView = state.customView ?: return
+    BackHandler { state.hideCustomView() }
+    key(customView) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            AndroidView(
+                factory = { customView },
+                update = {},
+                modifier = Modifier.fillMaxSize(),
+            )
+            IconButton(
+                onClick = state::hideCustomView,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, end = 12.dp)
+                    .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.action_close),
+                    tint = Color.White,
+                )
+            }
+        }
     }
 }
 
@@ -1018,6 +1160,7 @@ private fun PlayerViewport(
     playerUrl: String,
     isSwf: Boolean,
     reloadSignal: Int,
+    webBackEnabled: Boolean = true,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
     onHideCustomView: () -> Unit,
 ) {
@@ -1592,7 +1735,7 @@ private fun PlayerViewport(
         }
     }
 
-    BackHandler(enabled = canGoBack) {
+    BackHandler(enabled = webBackEnabled && canGoBack) {
         webView.goBack()
     }
 

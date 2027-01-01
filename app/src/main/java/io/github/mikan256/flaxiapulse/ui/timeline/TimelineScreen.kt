@@ -103,6 +103,7 @@ import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.LoginPrompt
 import io.github.mikan256.flaxiapulse.ui.components.PillTabRow
 import io.github.mikan256.flaxiapulse.ui.components.PostCard
+import io.github.mikan256.flaxiapulse.ui.components.PostComposerModal
 import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.PostText
@@ -623,6 +624,7 @@ private fun TimelineComposerPromptBar(
             username = user?.username.orEmpty(),
             displayName = user?.displayName,
             size = 40.dp,
+            badgeType = user?.badgeType,
         )
         Spacer(Modifier.width(10.dp))
         Surface(
@@ -718,8 +720,6 @@ private fun ComposerSheet(
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scrollState = rememberScrollState()
     val busy = submitting || isSavingDraft
     val existingLocal = remember(scheduledAt) {
         scheduledAt?.let { iso ->
@@ -808,109 +808,47 @@ private fun ComposerSheet(
     val showUserSuggestions = !busy && activeToken?.kind == '@' && userSuggestions.isNotEmpty()
     val showTagSuggestions = !busy && activeToken?.kind == '#' && tagSuggestions.isNotEmpty()
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.compose_title),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+    PostComposerModal(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.compose_title),
+        closeContentDescription = stringResource(R.string.timeline_compose_close),
+        user = currentUser,
+        fieldValue = fieldValue,
+        onFieldValueChange = { updated ->
+            fieldValue = updated
+            if (updated.text != text) onTextChange(updated.text)
+        },
+        textLength = text.length,
+        busy = busy,
+        submitPending = submitting,
+        submitEnabled = PostText.isValid(text) && !submitting && !isSavingDraft,
+        submitLabel = stringResource(
+            if (scheduledAt != null) {
+                R.string.timeline_schedule_toggle
+            } else {
+                R.string.action_compose
+            },
+        ),
+        cancelLabel = stringResource(R.string.action_cancel),
+        placeholder = stringResource(R.string.compose_placeholder),
+        onSubmit = onSubmit,
+        statusLeading = if (submitting) {
+            {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
                 )
-                IconButton(onClick = onDismiss, enabled = !busy) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.timeline_compose_close),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.timeline_uploading),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (currentUser != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    UserAvatar(
-                        avatarKey = currentUser.avatarKey,
-                        username = currentUser.username,
-                        displayName = currentUser.displayName,
-                        size = 36.dp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = currentUser.displayName?.takeIf { it.isNotBlank() }
-                                ?: currentUser.username,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (currentUser.username.isNotBlank()) {
-                            Text(
-                                text = "@${currentUser.username}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-            OutlinedTextField(
-                value = fieldValue,
-                onValueChange = { updated ->
-                    fieldValue = updated
-                    if (updated.text != text) onTextChange(updated.text)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 128.dp),
-                shape = FlaxiaInputShape,
-                placeholder = { Text(stringResource(R.string.compose_placeholder)) },
-                enabled = !busy,
-                isError = text.length > PostText.MAX_LENGTH,
-                maxLines = 8,
-            )
-            Spacer(Modifier.size(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (submitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.timeline_uploading),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                CounterText(count = text.length, max = PostText.MAX_LENGTH)
-            }
+        } else {
+            null
+        },
+        suggestions = {
             if (showUserSuggestions || showTagSuggestions) {
                 Spacer(Modifier.size(8.dp))
                 Surface(
@@ -955,6 +893,8 @@ private fun ComposerSheet(
                     }
                 }
             }
+        },
+    ) {
             Spacer(Modifier.size(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.size(8.dp))
@@ -1175,43 +1115,6 @@ private fun ComposerSheet(
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.size(8.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.size(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss, enabled = !busy) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = onSubmit,
-                    enabled = PostText.isValid(text) && !submitting && !isSavingDraft,
-                    shape = FlaxiaPillShape,
-                ) {
-                    if (submitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Text(
-                            stringResource(
-                                if (scheduledAt != null) {
-                                    R.string.timeline_schedule_toggle
-                                } else {
-                                    R.string.action_compose
-                                },
-                            ),
-                        )
-                    }
-                }
-            }
-        }
     }
 
     if (showDatePicker) {
@@ -1256,6 +1159,7 @@ private fun ComposerUserSuggestionRow(
             username = user.username,
             displayName = user.displayName,
             size = 32.dp,
+            badgeType = user.badgeType,
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {

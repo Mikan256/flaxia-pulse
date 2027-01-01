@@ -31,4 +31,17 @@
     <string name="profile_follow_list_load_more">もっと見る</string>
     <string name="profile_follow_pending">処理中</string>
     <string name="profile_follow_login_required">フォローするにはログインが必要です</string>
+    <string name="profile_block">ブロック</string>
+    <string name="profile_unblock">ブロック解除</string>
+    <string name="profile_block_confirm_title">%1$s をブロックしますか？</string>
+    <string name="profile_block_confirm_message">ブロックすると、このユーザーの投稿が表示されなくなります。</string>
+    <string name="profile_unblock_confirm_title">%1$s のブロックを解除しますか？</string>
+    <string name="profile_unblock_confirm_message">ブロックを解除すると、このユーザーの投稿が再び表示されます。</string>
+    <string name="profile_blocked_notice">このユーザーをブロックしています</string>
+    <string name="profile_blocked_posts_hidden">ブロック中のため投稿は表示されません</string>
+    <string name="profile_block_pending">処理中</string>
+    <string name="profile_block_login_required">ブロックするにはログインが必要です</string>
+    <string name="profile_unblock_login_required">ブロックを解除するにはログインが必要です</string>
+    <string name="profile_block_failed">ユーザーのブロックに失敗しました</string>
+    <string name="profile_unblock_failed">ブロック解除に失敗しました</string>
 </resources>

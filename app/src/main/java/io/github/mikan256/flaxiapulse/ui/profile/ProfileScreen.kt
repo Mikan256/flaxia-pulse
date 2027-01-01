@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,11 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -52,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
@@ -203,6 +203,8 @@ private fun ProfileContent(
     val currentUsername = uiState.currentUsername
     var editTarget by remember { mutableStateOf<Post?>(null) }
     var deleteTarget by remember { mutableStateOf<Post?>(null) }
+    var blockConfirmVisible by remember(user.username) { mutableStateOf(false) }
+    val isBlocked = user.isBlocked == true
     val listState = rememberLazyListState()
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -212,8 +214,8 @@ private fun ProfileContent(
             total > 0 && lastVisible >= total - 4
         }
     }
-    LaunchedEffect(shouldLoadMore, uiState.posts.size, uiState.nextCursor) {
-        if (shouldLoadMore) viewModel.loadMore()
+    LaunchedEffect(shouldLoadMore, uiState.posts.size, uiState.nextCursor, isBlocked) {
+        if (shouldLoadMore && !isBlocked) viewModel.loadMore()
     }
 
     LazyColumn(
@@ -228,11 +230,30 @@ private fun ProfileContent(
                     uiState = uiState,
                     onToggleFollow = viewModel::toggleFollow,
                     onOpenFollowList = viewModel::openFollowList,
+                    onBlockClick = {
+                        if (uiState.isLoggedIn) {
+                            blockConfirmVisible = true
+                        } else {
+                            viewModel.toggleBlock()
+                        }
+                    },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
-        if (uiState.isPostsLoading && uiState.posts.isEmpty()) {
+        if (isBlocked) {
+            item(key = "blocked_posts") {
+                Text(
+                    text = stringResource(R.string.profile_blocked_posts_hidden),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 40.dp),
+                )
+            }
+        } else if (uiState.isPostsLoading && uiState.posts.isEmpty()) {
             item(key = "posts_loading") {
                 Box(
                     modifier = Modifier
@@ -372,6 +393,88 @@ private fun ProfileContent(
             },
         )
     }
+    if (blockConfirmVisible && !isBlocked && user.username.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isBlockPending) blockConfirmVisible = false
+            },
+            title = {
+                Text(
+                    text = stringResource(
+                        R.string.profile_block_confirm_title,
+                        "@${user.username}",
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Text(stringResource(R.string.profile_block_confirm_message))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        blockConfirmVisible = false
+                        viewModel.blockUser()
+                    },
+                    enabled = !uiState.isBlockPending,
+                ) {
+                    Text(
+                        text = stringResource(R.string.profile_block),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { blockConfirmVisible = false },
+                    enabled = !uiState.isBlockPending,
+                ) {
+                    Text(stringResource(R.string.profile_cancel))
+                }
+            },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+        )
+    } else if (blockConfirmVisible && isBlocked && user.username.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isBlockPending) blockConfirmVisible = false
+            },
+            title = {
+                Text(
+                    text = stringResource(
+                        R.string.profile_unblock_confirm_title,
+                        "@${user.username}",
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Text(stringResource(R.string.profile_unblock_confirm_message))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        blockConfirmVisible = false
+                        viewModel.unblockUser()
+                    },
+                    enabled = !uiState.isBlockPending,
+                ) {
+                    Text(stringResource(R.string.profile_unblock))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { blockConfirmVisible = false },
+                    enabled = !uiState.isBlockPending,
+                ) {
+                    Text(stringResource(R.string.profile_cancel))
+                }
+            },
+            shape = FlaxiaDialogShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+        )
+    }
 }
 
 @Composable
@@ -456,7 +559,7 @@ private fun DeletePostDialog(
     )
 }
 
-private val PROFILE_COVER_HEIGHT = 176.dp
+private val PROFILE_COVER_HEIGHT = 160.dp
 private val PROFILE_AVATAR_OUTER_SIZE = 102.dp
 private val PROFILE_AVATAR_SIZE = 96.dp
 private val PROFILE_AVATAR_OVERLAP = 51.dp
@@ -467,6 +570,7 @@ private fun ProfileHeader(
     uiState: ProfileUiState,
     onToggleFollow: () -> Unit,
     onOpenFollowList: (ProfileFollowListKind) -> Unit,
+    onBlockClick: () -> Unit,
 ) {
     val headerImageUrl = remember(user.headerKey) {
         user.headerKey?.takeIf { it.isNotBlank() }?.let { MediaUrls.headerUrl(it) }
@@ -486,37 +590,41 @@ private fun ProfileHeader(
             null
         }
     }
-    val coverShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PROFILE_COVER_HEIGHT + PROFILE_AVATAR_OVERLAP),
         ) {
-            if (headerImageUrl != null) {
-                AsyncImage(
-                    model = headerImageUrl,
-                    contentDescription = stringResource(R.string.profile_header_content_description),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(PROFILE_COVER_HEIGHT)
-                        .clip(coverShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(PROFILE_COVER_HEIGHT)
-                        .clip(coverShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.secondaryContainer,
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(PROFILE_COVER_HEIGHT),
+            ) {
+                if (headerImageUrl != null) {
+                    AsyncImage(
+                        model = headerImageUrl,
+                        contentDescription = stringResource(R.string.profile_header_content_description),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        MaterialTheme.colorScheme.secondaryContainer,
+                                    ),
                                 ),
                             ),
-                        ),
+                    )
+                }
+                HorizontalDivider(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    color = MaterialTheme.colorScheme.outlineVariant,
                 )
             }
             Box(
@@ -525,8 +633,7 @@ private fun ProfileHeader(
                     .padding(start = 20.dp)
                     .size(PROFILE_AVATAR_OUTER_SIZE)
                     .shadow(3.dp, CircleShape, clip = false)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(MaterialTheme.colorScheme.surface, CircleShape)
                     .padding(3.dp),
             ) {
                 UserAvatar(
@@ -534,6 +641,7 @@ private fun ProfileHeader(
                     username = user.username,
                     displayName = user.displayName,
                     size = PROFILE_AVATAR_SIZE,
+                    badgeType = user.badgeType,
                 )
             }
         }
@@ -580,43 +688,132 @@ private fun ProfileHeader(
                 uiState.currentUsername.equals(user.username, ignoreCase = true)
             if (!isSelf && user.username.isNotBlank()) {
                 Spacer(Modifier.size(14.dp))
-                if (uiState.isFollowing) {
-                    OutlinedButton(
-                        onClick = onToggleFollow,
-                        enabled = !uiState.followSubmitting,
-                        shape = FlaxiaPillShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp),
+                val isBlocked = user.isBlocked == true
+                if (isBlocked) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = FlaxiaCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
-                        if (uiState.followSubmitting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.profile_blocked_notice),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
                             )
-                        } else {
-                            Text(stringResource(R.string.action_following), fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.size(10.dp))
+                            OutlinedButton(
+                                onClick = onBlockClick,
+                                enabled = !uiState.isBlockPending,
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp),
+                            ) {
+                                if (uiState.isBlockPending) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.profile_unblock),
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
-                    Button(
-                        onClick = onToggleFollow,
-                        enabled = !uiState.followSubmitting,
-                        shape = FlaxiaPillShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (uiState.followSubmitting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
+                        if (uiState.isFollowing) {
+                            OutlinedButton(
+                                onClick = onToggleFollow,
+                                enabled = !uiState.followSubmitting && !uiState.isBlockPending,
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp),
+                            ) {
+                                if (uiState.followSubmitting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.action_following),
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
                         } else {
-                            Text(stringResource(R.string.action_follow))
+                            Button(
+                                onClick = onToggleFollow,
+                                enabled = !uiState.followSubmitting && !uiState.isBlockPending,
+                                shape = FlaxiaPillShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp),
+                            ) {
+                                if (uiState.followSubmitting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                } else {
+                                    Text(stringResource(R.string.action_follow))
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onBlockClick,
+                            enabled = !uiState.isBlockPending && !uiState.followSubmitting,
+                            shape = FlaxiaPillShape,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                            ),
+                            modifier = Modifier
+                                .weight(0.8f)
+                                .heightIn(min = 44.dp),
+                        ) {
+                            if (uiState.isBlockPending) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.profile_block),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                     }
+                }
+                if (uiState.blockError != null) {
+                    Spacer(Modifier.size(8.dp))
+                    InlineError(uiState.blockError)
                 }
             }
             Spacer(Modifier.size(18.dp))

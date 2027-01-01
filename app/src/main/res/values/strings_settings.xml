@@ -25,4 +25,17 @@
     <string name="settings_scheduled_desc">予約した投稿の確認・今すぐ公開・削除</string>
     <string name="settings_billing_plan_title">Flaxia+ / 課金プラン</string>
     <string name="settings_billing_plan_subtitle">購入・管理は公式 Web（flaxia.app）で行います</string>
+    <string name="settings_blocked_users_title">ブロックしたユーザー</string>
+    <string name="settings_blocked_users_subtitle">ブロック中のアカウントを確認し、ブロックを解除できます</string>
+    <string name="settings_blocked_loading">ブロック中のユーザーを読み込み中…</string>
+    <string name="settings_blocked_empty">ブロック中のユーザーはいません</string>
+    <string name="settings_blocked_load_error">ブロック一覧を読み込めませんでした</string>
+    <string name="settings_blocked_unblock">ブロック解除</string>
+    <string name="settings_blocked_unblocking">解除中…</string>
+    <string name="settings_blocked_confirm_title">ブロックを解除しますか？</string>
+    <string name="settings_blocked_confirm_message_format">%1$s のブロックを解除しますか？</string>
+    <string name="settings_blocked_confirm_action">解除する</string>
+    <string name="settings_blocked_unblocked_format">%1$s のブロックを解除しました</string>
+    <string name="settings_blocked_unblock_failed">ブロック解除に失敗しました。時間をおいて再度お試しください</string>
+    <string name="settings_blocked_login_required">ブロックしたユーザーを確認するにはログインが必要です</string>
 </resources>

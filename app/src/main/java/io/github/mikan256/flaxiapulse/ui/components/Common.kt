@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,8 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -80,38 +85,71 @@ fun UserAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     onClick: (() -> Unit)? = null,
+    badgeType: String? = null,
 ) {
     val seed = (displayName?.trim()?.takeIf { it.isNotEmpty() }
         ?: username.trim().takeIf { it.isNotEmpty() }
         ?: "?")
     val initial = seed.first().uppercaseChar().toString()
     val paletteIndex = abs(if (username.isEmpty()) 0 else username.hashCode()) % AvatarPalette.size
-    val baseModifier = modifier
-        .size(size)
-        .clip(CircleShape)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick, role = Role.Button) else Modifier)
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(onClick = onClick, role = Role.Button)
+    } else {
+        Modifier
+    }
 
-    Box(modifier = baseModifier, contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(AvatarPalette[paletteIndex]),
+                .clip(CircleShape)
+                .then(clickModifier),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = initial,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.42f).sp,
-                maxLines = 1,
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(AvatarPalette[paletteIndex]),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = initial,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (size.value * 0.42f).sp,
+                    maxLines = 1,
+                )
+            }
+            AsyncImage(
+                model = MediaUrls.avatarUrl(avatarKey),
+                contentDescription = stringResource(R.string.content_avatar),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
             )
         }
-        AsyncImage(
-            model = MediaUrls.avatarUrl(avatarKey),
-            contentDescription = stringResource(R.string.content_avatar),
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize(),
-        )
+        if (badgeType == "flaxia_plus") {
+            val badgeSize = size * 0.4f
+            val badgeRingWidth = badgeSize * 0.125f
+            val badgeLabel = stringResource(R.string.badge_flaxia_plus)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = badgeRingWidth, y = badgeRingWidth)
+                    .size(badgeSize)
+                    .background(MaterialTheme.colorScheme.surface, CircleShape)
+                    .padding(badgeRingWidth)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                    .semantics { contentDescription = badgeLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_verified_check),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(badgeSize * 0.5625f),
+                )
+            }
+        }
     }
 }
 
@@ -136,22 +174,6 @@ fun UserIdentityRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (badgeType == "flaxia_plus") {
-            Spacer(Modifier.width(6.dp))
-            Surface(
-                shape = FlaxiaPillShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Text(
-                    text = stringResource(R.string.badge_flaxia_plus),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-            }
-        }
         val title = titleNameJa?.takeIf { it.isNotBlank() } ?: titleName?.takeIf { it.isNotBlank() }
         if (title != null) {
             Spacer(Modifier.width(6.dp))

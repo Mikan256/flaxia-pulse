@@ -16,6 +16,8 @@
 
     <string name="arcade_play">プレイ</string>
     <string name="arcade_tap_to_play">タップしてプレイ</string>
+    <string name="arcade_fullscreen">全画面表示</string>
+    <string name="arcade_exit_fullscreen">全画面を終了</string>
     <string name="arcade_swipe_hint">上下にスワイプして次のゲームへ</string>
     <string name="arcade_share">共有</string>
     <string name="arcade_share_open_failed">共有リンクを開けませんでした</string>

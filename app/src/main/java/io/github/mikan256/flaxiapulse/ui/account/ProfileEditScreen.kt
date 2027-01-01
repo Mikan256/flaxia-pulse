@@ -395,6 +395,7 @@ private fun ProfileEditContent(
                 username = user.username,
                 displayName = user.displayName,
                 size = 88.dp,
+                badgeType = user.badgeType,
             )
             Spacer(Modifier.height(14.dp))
             if (uiState.isUploadingAvatar) {

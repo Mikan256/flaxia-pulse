@@ -56,6 +56,15 @@ suspend fun FlaxiaApi.follow(username: String): FollowResponse =
 suspend fun FlaxiaApi.unfollow(username: String): FollowResponse =
     decode(FollowResponse.serializer(), delete(urlBuilder("api", "users", username, "follow").build()))
 
+suspend fun FlaxiaApi.blockUser(username: String): BlockUserResponse =
+    decode(BlockUserResponse.serializer(), postEmpty(urlBuilder("api", "users", username, "block").build()))
+
+suspend fun FlaxiaApi.unblockUser(username: String): BlockUserResponse =
+    decode(BlockUserResponse.serializer(), delete(urlBuilder("api", "users", username, "block").build()))
+
+suspend fun FlaxiaApi.getBlockedUsers(): BlockedUsersResponse =
+    decode(BlockedUsersResponse.serializer(), get(urlBuilder("api", "users", "me", "blocked").build()))
+
 suspend fun FlaxiaApi.updateProfile(displayName: String, bio: String): UserResponse {
     val payload = json.encodeToString(UpdateProfileRequest(displayName = displayName, bio = bio))
     val request = Request.Builder()

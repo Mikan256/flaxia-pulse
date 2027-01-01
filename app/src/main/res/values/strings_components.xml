@@ -2,7 +2,8 @@
 <resources>
     <string name="action_reply">返信</string>
     <string name="action_fresh">Fresh</string>
-    <string name="action_reload">Reload</string>
+    <string name="action_reload">リロード</string>
+    <string name="action_reload_menu">リロード・引用・共有メニュー</string>
     <string name="action_bookmark">ブックマーク</string>
     <string name="action_share">共有</string>
     <string name="action_quote">引用</string>
@@ -75,6 +76,11 @@
     <string name="quote_dialog_login_required">引用投稿するにはログインが必要です</string>
     <string name="quote_posted">引用投稿しました</string>
     <string name="quote_failed_fallback">引用投稿に失敗しました</string>
+    <string name="block_user_menu_item">\@%1$s をブロック</string>
+    <string name="block_user_confirm">ブロック</string>
+    <string name="block_user_confirm_message">このユーザーの投稿はタイムラインに表示されなくなります。</string>
+    <string name="block_user_success">ブロックしました</string>
+    <string name="block_user_failed">ブロックに失敗しました。時間をおいて再度お試しください。</string>
     <string name="content_image_with_position">添付画像 %1$d/%2$d</string>
     <string name="attachment_type_unknown">添付ファイル</string>
     <string name="audio_attachment_default_title">音声</string>

@@ -221,6 +221,7 @@ private fun FollowListRow(
             username = user.username,
             displayName = user.displayName,
             size = 48.dp,
+            badgeType = user.badgeType,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

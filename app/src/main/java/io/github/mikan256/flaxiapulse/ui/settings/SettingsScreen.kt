@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -116,6 +117,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showBugReport by remember { mutableStateOf(false) }
+    var showBlockedUsers by remember { mutableStateOf(false) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val browserErrorMessage = stringResource(R.string.account_loading_failed_browser)
     val systemDark = isSystemInDarkTheme()
@@ -205,6 +208,18 @@ fun SettingsScreen(
         }
     }
 
+    val logoutTrailing: (@Composable () -> Unit)? = if (uiState.isLoggingOut) {
+        {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    } else {
+        null
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -239,6 +254,7 @@ fun SettingsScreen(
                     description = stringResource(R.string.settings_section_account_desc),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        val loggedInUser = authState as? AuthState.LoggedIn
                         when (val state = authState) {
                             AuthState.Loading -> AccountLoadingRow()
                             AuthState.LoggedOut -> LoggedOutPanel(
@@ -253,7 +269,6 @@ fun SettingsScreen(
                                 onOpenProfileEdit = onOpenProfileEdit,
                                 onOpenSaved = onOpenSaved,
                                 onOpenScheduled = onOpenScheduled,
-                                onLogout = viewModel::logout,
                             )
                         }
                         SettingsDivider()
@@ -263,6 +278,25 @@ fun SettingsScreen(
                             leadingIcon = Icons.Default.ShoppingCart,
                             onClick = { openExternalUrl(BILLING_SETTINGS_URL) },
                         )
+                        if (loggedInUser != null) {
+                            SettingsDivider()
+                            SettingsActionRow(
+                                title = stringResource(R.string.settings_blocked_users_title),
+                                subtitle = stringResource(R.string.settings_blocked_users_subtitle),
+                                leadingIcon = Icons.Default.Lock,
+                                enabled = !uiState.isLoggingOut,
+                                onClick = { showBlockedUsers = true },
+                            )
+                            SettingsDivider()
+                            SettingsActionRow(
+                                title = stringResource(R.string.action_logout),
+                                leadingIcon = Icons.AutoMirrored.Filled.ExitToApp,
+                                onClick = { showLogoutConfirm = true },
+                                enabled = !uiState.isLoggingOut,
+                                destructive = true,
+                                trailing = logoutTrailing,
+                            )
+                        }
                     }
                 }
             }
@@ -330,6 +364,52 @@ fun SettingsScreen(
     if (showBugReport && authState is AuthState.LoggedIn) {
         BugReportDialog(onDismiss = { showBugReport = false })
     }
+
+    if (showBlockedUsers && authState is AuthState.LoggedIn) {
+        BlockedUsersSheet(onDismiss = { showBlockedUsers = false })
+    }
+
+    if (showLogoutConfirm) {
+        LogoutConfirmDialog(
+            onDismiss = { showLogoutConfirm = false },
+            onConfirm = {
+                showLogoutConfirm = false
+                viewModel.logout()
+            },
+        )
+    }
+}
+
+@Composable
+private fun LogoutConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.settings_logout_confirm_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = { Text(stringResource(R.string.settings_logout_confirm_message)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(R.string.action_logout),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    )
 }
 
 @Composable
@@ -415,52 +495,7 @@ private fun LoggedInPanel(
     onOpenProfileEdit: () -> Unit,
     onOpenSaved: () -> Unit,
     onOpenScheduled: () -> Unit,
-    onLogout: () -> Unit,
 ) {
-    var showLogoutConfirm by remember { mutableStateOf(false) }
-    if (showLogoutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showLogoutConfirm = false },
-            title = {
-                Text(
-                    text = stringResource(R.string.settings_logout_confirm_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            },
-            text = { Text(stringResource(R.string.settings_logout_confirm_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLogoutConfirm = false
-                        onLogout()
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_logout),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLogoutConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-            shape = FlaxiaDialogShape,
-            containerColor = MaterialTheme.colorScheme.surface,
-        )
-    }
-    val logoutTrailing: (@Composable () -> Unit)? = if (isLoggingOut) {
-        {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-    } else {
-        null
-    }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -481,6 +516,7 @@ private fun LoggedInPanel(
                 username = user.username,
                 displayName = user.displayName,
                 size = 60.dp,
+                badgeType = user.badgeType,
             )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -532,15 +568,6 @@ private fun LoggedInPanel(
             leadingIcon = Icons.Default.DateRange,
             onClick = onOpenScheduled,
             enabled = !isLoggingOut,
-        )
-        SettingsDivider()
-        SettingsActionRow(
-            title = stringResource(R.string.action_logout),
-            leadingIcon = Icons.AutoMirrored.Filled.ExitToApp,
-            onClick = { showLogoutConfirm = true },
-            enabled = !isLoggingOut,
-            destructive = true,
-            trailing = logoutTrailing,
         )
     }
 }

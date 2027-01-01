@@ -239,6 +239,7 @@ private fun NotificationRow(
             username = username,
             displayName = displayName,
             size = 40.dp,
+            badgeType = primary?.badgeType,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

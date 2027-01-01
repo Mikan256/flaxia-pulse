@@ -33,6 +33,9 @@
     <string name="search_trending_title">トレンドタグ</string>
     <string name="search_trending_error">トレンドタグを取得できませんでした</string>
     <string name="search_trending_empty">トレンドタグはありません</string>
+    <string name="search_recommended_title">おすすめ</string>
+    <string name="search_recommended_loading">おすすめを読み込み中…</string>
+    <string name="search_recommended_error">おすすめを取得できませんでした</string>
     <string name="search_tag_trending_meta">%1$d 投稿 · %2$s</string>
     <string name="search_loading_more">読み込み中…</string>
     <string name="search_login_reaction">リアクションするにはログインが必要です</string>

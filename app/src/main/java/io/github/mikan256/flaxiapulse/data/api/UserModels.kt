@@ -44,6 +44,16 @@ data class UserSuggestionsResponse(
 )
 
 @Serializable
+data class BlockedUsersResponse(
+    val users: List<User> = emptyList(),
+)
+
+@Serializable
+data class BlockUserResponse(
+    val blocking: Boolean = false,
+)
+
+@Serializable
 data class UpdateProfileRequest(
     @SerialName("display_name") val displayName: String,
     val bio: String = "",

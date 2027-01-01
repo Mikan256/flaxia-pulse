@@ -38,6 +38,8 @@ data class ProfileUiState(
     val postsError: String? = null,
     val isFollowing: Boolean = false,
     val followSubmitting: Boolean = false,
+    val isBlockPending: Boolean = false,
+    val blockError: String? = null,
     val isLoggedIn: Boolean = false,
     val currentUsername: String? = null,
     val message: String? = null,
@@ -65,15 +67,28 @@ class ProfileViewModel(
 
     private val pendingActions: MutableSet<String> = mutableSetOf()
     private var followListGeneration: Int = 0
+    private var blockGeneration: Int = 0
 
     init {
         viewModelScope.launch {
             authRepository.authState.collect { auth ->
                 val loggedIn = auth is AuthState.LoggedIn
                 val currentUsername = (auth as? AuthState.LoggedIn)?.user?.username
-                val wasLoggedIn = _ui.value.isLoggedIn
-                _ui.update { it.copy(isLoggedIn = loggedIn, currentUsername = currentUsername) }
-                if (loggedIn != wasLoggedIn && !_ui.value.isLoading && _ui.value.user != null) {
+                val previous = _ui.value
+                val accountChanged = loggedIn != previous.isLoggedIn ||
+                    currentUsername != previous.currentUsername
+                if (accountChanged) {
+                    blockGeneration++
+                }
+                _ui.update {
+                    it.copy(
+                        isLoggedIn = loggedIn,
+                        currentUsername = currentUsername,
+                        isBlockPending = if (accountChanged) false else it.isBlockPending,
+                        blockError = if (accountChanged) null else it.blockError,
+                    )
+                }
+                if (loggedIn != previous.isLoggedIn && !_ui.value.isLoading && _ui.value.user != null) {
                     reloadUser()
                 }
             }
@@ -99,9 +114,15 @@ class ProfileViewModel(
                     user = user,
                     isFollowing = user.isFollowing == true,
                     error = null,
+                    isBlockPending = false,
+                    blockError = null,
                 )
             }
-            loadPosts(reset = true)
+            if (user.isBlocked == true) {
+                clearPostsForBlocked()
+            } else {
+                loadPosts(reset = true)
+            }
         }
     }
 
@@ -118,6 +139,7 @@ class ProfileViewModel(
                         user = user,
                         isFollowing = user.isFollowing == true,
                         error = null,
+                        blockError = null,
                     )
                 }
             } catch (e: CancellationException) {
@@ -126,7 +148,11 @@ class ProfileViewModel(
                 _ui.update { it.copy(isRefreshing = false, message = e.toUserMessage()) }
                 return@launch
             }
-            loadPosts(reset = true, clearRefreshing = true)
+            if (_ui.value.user?.isBlocked == true) {
+                clearPostsForBlocked()
+            } else {
+                loadPosts(reset = true, clearRefreshing = true)
+            }
         }
     }
 
@@ -135,6 +161,9 @@ class ProfileViewModel(
             try {
                 val user = userRepository.getUser(username).user
                 _ui.update { it.copy(user = user, isFollowing = user.isFollowing == true) }
+                if (user.isBlocked == true) {
+                    clearPostsForBlocked()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -143,7 +172,37 @@ class ProfileViewModel(
         }
     }
 
+    private fun clearPostsForBlocked() {
+        _ui.update { state ->
+            state.copy(
+                posts = emptyList(),
+                nextCursor = null,
+                endReached = true,
+                isPostsLoading = false,
+                isLoadingMore = false,
+                loadMoreError = null,
+                postsError = null,
+                isRefreshing = false,
+            )
+        }
+    }
+
     private fun loadPosts(reset: Boolean, clearRefreshing: Boolean = false) {
+        if (_ui.value.user?.isBlocked == true) {
+            _ui.update {
+                it.copy(
+                    posts = emptyList(),
+                    nextCursor = null,
+                    endReached = true,
+                    isPostsLoading = false,
+                    isLoadingMore = false,
+                    loadMoreError = null,
+                    postsError = null,
+                    isRefreshing = if (clearRefreshing) false else it.isRefreshing,
+                )
+            }
+            return
+        }
         if (reset) {
             _ui.update { it.copy(isPostsLoading = true, postsError = null) }
         } else {
@@ -154,6 +213,10 @@ class ProfileViewModel(
         viewModelScope.launch {
             try {
                 val page = postRepository.getPosts(limit = PAGE_SIZE, cursor = requestCursor, username = username)
+                if (_ui.value.user?.isBlocked == true) {
+                    clearPostsForBlocked()
+                    return@launch
+                }
                 _ui.update { state ->
                     val merged = if (reset) {
                         page.posts.distinctBy { it.id }
@@ -175,6 +238,7 @@ class ProfileViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (_ui.value.user?.isBlocked == true) return@launch
                 val message = e.toUserMessage()
                 _ui.update { state ->
                     if (reset && state.posts.isEmpty()) {
@@ -198,6 +262,7 @@ class ProfileViewModel(
 
     fun loadMore() {
         val state = _ui.value
+        if (state.user?.isBlocked == true) return
         if (state.isLoading || state.isPostsLoading || state.isLoadingMore || state.isRefreshing || state.endReached) return
         if (state.nextCursor == null || state.posts.isEmpty()) return
         _ui.update { it.copy(isLoadingMore = true, loadMoreError = null) }
@@ -205,6 +270,7 @@ class ProfileViewModel(
     }
 
     fun retryPosts() {
+        if (_ui.value.user?.isBlocked == true) return
         if (_ui.value.posts.isEmpty()) {
             loadPosts(reset = true)
         } else {
@@ -218,6 +284,7 @@ class ProfileViewModel(
             return
         }
         val user = _ui.value.user ?: return
+        if (user.isBlocked == true) return
         if (_ui.value.followSubmitting) return
         val targetUsername = user.username.ifBlank { username }
         val currentlyFollowing = _ui.value.isFollowing
@@ -244,6 +311,99 @@ class ProfileViewModel(
                 throw e
             } catch (e: Exception) {
                 _ui.update { it.copy(followSubmitting = false, message = e.toUserMessage()) }
+            }
+        }
+    }
+
+    fun toggleBlock() {
+        val blocked = _ui.value.user?.isBlocked == true
+        if (blocked) unblockUser() else blockUser()
+    }
+
+    fun blockUser() {
+        submitBlock(block = true)
+    }
+
+    fun unblockUser() {
+        submitBlock(block = false)
+    }
+
+    private fun submitBlock(block: Boolean) {
+        val state = _ui.value
+        if (!state.isLoggedIn) {
+            val loginMessage = if (block) {
+                "ブロックするにはログインが必要です"
+            } else {
+                "ブロックを解除するにはログインが必要です"
+            }
+            _ui.update { it.copy(message = loginMessage, blockError = loginMessage) }
+            return
+        }
+        val user = state.user ?: return
+        val targetUsername = user.username.ifBlank { username }
+        if (targetUsername.isBlank()) return
+        if (state.currentUsername?.equals(targetUsername, ignoreCase = true) == true) return
+        if (state.isBlockPending) return
+        val currentlyBlocked = user.isBlocked == true
+        if (block == currentlyBlocked) return
+        val generation = ++blockGeneration
+        _ui.update { it.copy(isBlockPending = true, blockError = null) }
+        viewModelScope.launch {
+            try {
+                val response = if (block) {
+                    userRepository.blockUser(targetUsername)
+                } else {
+                    userRepository.unblockUser(targetUsername)
+                }
+                if (blockGeneration != generation) return@launch
+                val current = _ui.value
+                val currentUser = current.user ?: return@launch
+                if (!currentUser.username.ifBlank { targetUsername }
+                        .equals(targetUsername, ignoreCase = true)
+                ) {
+                    return@launch
+                }
+                if (response.blocking) {
+                    _ui.update { s ->
+                        s.copy(
+                            isBlockPending = false,
+                            blockError = null,
+                            isFollowing = false,
+                            user = s.user?.copy(isBlocked = true, isFollowing = false),
+                            posts = emptyList(),
+                            nextCursor = null,
+                            endReached = true,
+                            isPostsLoading = false,
+                            isLoadingMore = false,
+                            isRefreshing = false,
+                            loadMoreError = null,
+                            postsError = null,
+                            message = "ブロックしました",
+                        )
+                    }
+                } else {
+                    _ui.update { s ->
+                        s.copy(
+                            isBlockPending = false,
+                            blockError = null,
+                            user = s.user?.copy(isBlocked = false),
+                            message = "ブロックを解除しました",
+                        )
+                    }
+                    refresh()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (blockGeneration != generation) return@launch
+                val errorMessage = e.toUserMessage()
+                _ui.update {
+                    it.copy(
+                        isBlockPending = false,
+                        blockError = errorMessage,
+                        message = errorMessage,
+                    )
+                }
             }
         }
     }
