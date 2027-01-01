@@ -1,9 +1,6 @@
 package io.github.mikan256.flaxiapulse.ui.arcade
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,17 +27,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -78,17 +78,20 @@ import io.github.mikan256.flaxiapulse.data.api.ArcadeGame
 import io.github.mikan256.flaxiapulse.data.repository.PostRepository
 import io.github.mikan256.flaxiapulse.ui.components.EmptyState
 import io.github.mikan256.flaxiapulse.ui.components.ErrorState
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaDialogShape
+import io.github.mikan256.flaxiapulse.ui.components.FlaxiaInputShape
 import io.github.mikan256.flaxiapulse.ui.components.FlaxiaPillShape
 import io.github.mikan256.flaxiapulse.ui.components.LoadingState
 import io.github.mikan256.flaxiapulse.ui.components.UserAvatar
+import io.github.mikan256.flaxiapulse.ui.components.copyToClipboard
+import io.github.mikan256.flaxiapulse.ui.components.sharePostExternally
 import io.github.mikan256.flaxiapulse.ui.theme.FreshActiveDark
 import io.github.mikan256.flaxiapulse.util.MediaUrls
 import io.github.mikan256.flaxiapulse.util.TimeFormat
+import io.github.mikan256.flaxiapulse.util.arcadeUrl
 import io.github.mikan256.flaxiapulse.util.formatCount
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-
-private const val ARCADE_WEB_BASE_URL = "https://flaxia.app/arcade/"
 
 // Edge-only swipe surfaces. The center of the page is the live WebView and keeps all touches.
 private val TOP_SWIPE_ZONE_HEIGHT = 76.dp
@@ -279,6 +282,9 @@ private fun ArcadeFeed(
             VerticalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
+                // Fullscreen is an immersive, single-game session: disable swipe paging so
+                // vertical drags stay inside the game until the user exits with back.
+                userScrollEnabled = fullscreenGameId == null,
                 beyondViewportPageCount = 1,
                 key = { index ->
                     games.getOrNull(index)?.let { effectiveGameId(it) }.orEmpty()
@@ -374,13 +380,12 @@ private fun ArcadeGamePage(
     onEnterFullscreen: () -> Unit,
     onExitFullscreen: () -> Unit,
 ) {
-    val context = LocalContext.current
     val effectiveId = effectiveGameId(game)
     val canOpen = effectiveId.isNotBlank()
+    var showShareDialog by remember { mutableStateOf(false) }
     val thumbnailUrl = remember(game.thumbnailKey) { MediaUrls.thumbnailUrl(game.thumbnailKey) }
     val playLabel = stringResource(R.string.arcade_play)
     val shareLabel = stringResource(R.string.arcade_share)
-    val shareFailedMessage = stringResource(R.string.arcade_share_open_failed)
     val freshContentDescription = stringResource(
         R.string.arcade_content_fresh,
         formatCount(game.freshCount),
@@ -687,11 +692,7 @@ private fun ArcadeGamePage(
                 )
                 ArcadeActionButton(
                     label = shareLabel,
-                    onClick = {
-                        if (canOpen && !openArcadeInBrowser(context, effectiveId)) {
-                            Toast.makeText(context, shareFailedMessage, Toast.LENGTH_SHORT).show()
-                        }
-                    },
+                    onClick = { showShareDialog = true },
                     enabled = canOpen,
                     icon = {
                         Icon(
@@ -708,6 +709,10 @@ private fun ArcadeGamePage(
         // HTML5 video fullscreen / custom view stays topmost.
         if (isActive && playerState != null) {
             GamePlayerCustomViewOverlay(state = playerState)
+        }
+
+        if (showShareDialog) {
+            ArcadeShareDialog(game = game, onDismiss = { showShareDialog = false })
         }
     }
 }
@@ -880,12 +885,108 @@ private fun ArcadePullRefreshState(
 private fun effectiveGameId(game: ArcadeGame): String =
     game.postId.ifBlank { game.id }
 
-private fun openArcadeInBrowser(context: Context, postId: String): Boolean {
-    val uri = Uri.parse("$ARCADE_WEB_BASE_URL${Uri.encode(postId)}")
-    return try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        true
-    } catch (_: Exception) {
-        false
+@Composable
+private fun ArcadeShareDialog(
+    game: ArcadeGame,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val shareUrl = remember(game.postId, game.id) {
+        arcadeUrl(effectiveGameId(game))
     }
+    val shareText = remember(game.title) { game.title.trim() }
+    val dialogTitle = stringResource(R.string.share_dialog_title)
+    val shareSheetLabel = stringResource(R.string.share_dialog_share_sheet)
+    val copyLinkLabel = stringResource(R.string.share_dialog_copy_link)
+    val copiedMessage = stringResource(R.string.share_dialog_link_copied)
+    val copyFailedMessage = stringResource(R.string.share_dialog_copy_failed)
+    val shareFailedMessage = stringResource(R.string.share_dialog_share_failed)
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = dialogTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (shareText.isNotBlank()) {
+                    Text(
+                        text = shareText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = FlaxiaInputShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Text(
+                        text = shareUrl,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+                Button(
+                    onClick = {
+                        feedback = if (sharePostExternally(context, shareText, shareUrl)) {
+                            null
+                        } else {
+                            shareFailedMessage
+                        }
+                    },
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(shareSheetLabel)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val copied = copyToClipboard(context, dialogTitle, shareUrl)
+                        feedback = if (copied) copiedMessage else copyFailedMessage
+                    },
+                    shape = FlaxiaPillShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(copyLinkLabel)
+                }
+                feedback?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+        shape = FlaxiaDialogShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    )
 }

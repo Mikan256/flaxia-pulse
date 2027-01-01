@@ -91,8 +91,27 @@ class PostRepository(
         limit = limit,
     )
 
-    suspend fun createPost(text: String, quotedPostId: String? = null): CreatePostResponse =
-        authedCall(authManager) { api.createPost(text, quotedPostId) }
+    suspend fun createPost(text: String, quotedPostId: String? = null): CreatePostResponse {
+        val quoteId = quotedPostId?.takeIf { it.isNotBlank() }
+        if (quoteId == null) {
+            return authedCall(authManager) { api.createPost(text, null) }
+        }
+        // The one-step POST /api/posts endpoint only stores text/media and silently
+        // ignores quotedPostId. Quote posts must be committed through /api/posts/commit,
+        // the same endpoint the official web client uses, so the quote relationship persists.
+        val created = authedCall(authManager) {
+            api.commitPost(
+                CommitPostRequest(
+                    postId = java.util.UUID.randomUUID().toString(),
+                    text = text,
+                    attachments = null,
+                    scheduledAt = null,
+                    quotedPostId = quoteId,
+                ),
+            )
+        }
+        return CreatePostResponse(id = created.post.id)
+    }
 
     suspend fun createReply(
         postId: String,

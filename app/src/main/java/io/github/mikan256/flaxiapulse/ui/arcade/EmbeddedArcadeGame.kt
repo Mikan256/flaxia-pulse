@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,10 +32,12 @@ import androidx.compose.ui.unit.dp
 import io.github.mikan256.flaxiapulse.R
 
 /**
- * Utility actions for the inline Arcade player: reload, version history and the fullscreen
- * toggle. Rendered as a compact vertical group at the top of the right-side action rail so it
- * never covers the game's own top header controls. The immersive-bar / back handling lives here
- * too and stays active while fullscreen.
+ * Utility actions for the inline Arcade player: version history and the fullscreen
+ * toggle. Rendered as a compact vertical group at the top of the right-side action rail so
+ * it never covers the game's own top header controls. The reload action is intentionally
+ * omitted (the game provides its own), and the fullscreen toggle is hidden while fullscreen
+ * because the system back action exits fullscreen. The immersive-bar / back handling lives
+ * here too and stays active while fullscreen.
  */
 @Composable
 internal fun ArcadeUtilityRailGroup(
@@ -53,20 +54,6 @@ internal fun ArcadeUtilityRailGroup(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (!isFullscreen && state.post != null) {
-            val reloadLabel = stringResource(R.string.arcade_refresh)
-            ArcadeGlassIconButton(
-                label = reloadLabel,
-                onClick = state::requestReload,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = reloadLabel,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
         if (state.post != null && !state.isSwf && state.versions.isNotEmpty()) {
             val versionsLabel = stringResource(R.string.arcade_versions)
             ArcadeGlassIconButton(
@@ -81,23 +68,19 @@ internal fun ArcadeUtilityRailGroup(
                 )
             }
         }
-        val fullscreenLabel = stringResource(
-            if (isFullscreen) R.string.arcade_exit_fullscreen else R.string.arcade_fullscreen,
-        )
-        ArcadeGlassIconButton(
-            label = fullscreenLabel,
-            onClick = onToggleFullscreen,
-        ) {
-            Icon(
-                imageVector = if (isFullscreen) {
-                    ArcadeFullscreenExitIcon
-                } else {
-                    ArcadeFullscreenEnterIcon
-                },
-                contentDescription = fullscreenLabel,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp),
-            )
+        if (!isFullscreen) {
+            val fullscreenLabel = stringResource(R.string.arcade_fullscreen)
+            ArcadeGlassIconButton(
+                label = fullscreenLabel,
+                onClick = onToggleFullscreen,
+            ) {
+                Icon(
+                    imageVector = ArcadeFullscreenEnterIcon,
+                    contentDescription = fullscreenLabel,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
@@ -201,42 +184,3 @@ private val ArcadeFullscreenEnterIcon: ImageVector = ImageVector.Builder(
     }
 }.build()
 
-// Material-style "fullscreen / exit" corner glyph.
-private val ArcadeFullscreenExitIcon: ImageVector = ImageVector.Builder(
-    name = "ArcadeFullscreenExit",
-    defaultWidth = 24.dp,
-    defaultHeight = 24.dp,
-    viewportWidth = 24f,
-    viewportHeight = 24f,
-).apply {
-    path(fill = SolidColor(Color.White)) {
-        moveTo(5f, 16f)
-        lineTo(8f, 16f)
-        lineTo(8f, 19f)
-        lineTo(10f, 19f)
-        lineTo(10f, 14f)
-        lineTo(5f, 14f)
-        close()
-        moveTo(8f, 8f)
-        lineTo(5f, 8f)
-        lineTo(5f, 10f)
-        lineTo(10f, 10f)
-        lineTo(10f, 5f)
-        lineTo(8f, 5f)
-        close()
-        moveTo(14f, 19f)
-        lineTo(16f, 19f)
-        lineTo(16f, 16f)
-        lineTo(19f, 16f)
-        lineTo(19f, 14f)
-        lineTo(14f, 14f)
-        close()
-        moveTo(16f, 8f)
-        lineTo(16f, 5f)
-        lineTo(14f, 5f)
-        lineTo(14f, 10f)
-        lineTo(19f, 10f)
-        lineTo(19f, 8f)
-        close()
-    }
-}.build()
